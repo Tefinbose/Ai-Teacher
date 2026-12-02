@@ -1,0 +1,349 @@
+/**
+ * Client for the Django REST Framework backend.
+ * Base URL comes from NEXT_PUBLIC_API_URL (defaults to http://127.0.0.1:8000/api).
+ */
+
+export const API_BASE =
+  (process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8000/api").replace(/\/$/, "");
+
+export type Paginated<T> = {
+  count: number;
+  next: string | null;
+  previous: string | null;
+  results: T[];
+};
+
+export class ApiError extends Error {
+  status: number;
+  data: unknown;
+
+  constructor(message: string, status: number, data?: unknown) {
+    super(message);
+    this.status = status;
+    this.data = data;
+  }
+}
+
+function extractErrorMessage(data: unknown, fallback: string): string {
+  if (!data || typeof data !== "object") return fallback;
+  const obj = data as Record<string, unknown>;
+  if (typeof obj.detail === "string") return obj.detail;
+  const parts: string[] = [];
+  for (const [key, val] of Object.entries(obj)) {
+    if (Array.isArray(val)) {
+      parts.push(`${key}: ${val.join(", ")}`);
+    } else if (typeof val === "string") {
+      parts.push(`${key}: ${val}`);
+    }
+  }
+  return parts.length ? parts.join(" · ") : fallback;
+}
+
+export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const url = path.startsWith("http") ? path : `${API_BASE}${path.startsWith("/") ? path : `/${path}`}`;
+  const isFormData = typeof FormData !== "undefined" && init.body instanceof FormData;
+
+  const headers = new Headers(init.headers);
+  if (!isFormData && init.body && !headers.has("Content-Type")) {
+    headers.set("Content-Type", "application/json");
+  }
+  if (!headers.has("Accept")) {
+    headers.set("Accept", "application/json");
+  }
+
+  let res: Response;
+  try {
+    res = await fetch(url, { ...init, headers });
+  } catch {
+    throw new ApiError(
+      `Cannot reach Django backend at ${API_BASE}. Is 'manage.py runserver' running?`,
+      0,
+    );
+  }
+
+  if (res.status === 204) {
+    return undefined as T;
+  }
+
+  const text = await res.text();
+  let data: unknown = null;
+  try {
+    data = text ? JSON.parse(text) : null;
+  } catch {
+    data = text;
+  }
+
+  if (!res.ok) {
+    throw new ApiError(extractErrorMessage(data, `Request failed (${res.status})`), res.status, data);
+  }
+
+  return data as T;
+}
+
+/** Fetch results from a DRF paginated list endpoint (or plain array). */
+export async function apiList<T>(path: string): Promise<T[]> {
+  const data = await apiFetch<Paginated<T> | T[]>(path);
+  return Array.isArray(data) ? data : data.results;
+}
+
+/** Follow DRF `next` links so a filtered list is not cut off at the first page. */
+export async function apiListAll<T>(path: string): Promise<T[]> {
+  const items: T[] = [];
+  let next: string | null = path;
+  while (next) {
+    const data = await apiFetch<Paginated<T> | T[]>(next);
+    if (Array.isArray(data)) return data;
+    items.push(...data.results);
+    next = data.next;
+  }
+  return items;
+}
+
+/** Turn a Django media path into a URL the browser can open. */
+export function listClassNotes(subjectId: number) {
+  return apiListAll<KBDocument>(`/documents/?subject=${subjectId}&ordering=-created_at`);
+}
+
+export function uploadClassNotes(input: {
+  subjectId: number;
+  moduleName: string;
+  title?: string;
+  files: File[];
+}) {
+  const form = new FormData();
+  form.append("subject", String(input.subjectId));
+  form.append("module", input.moduleName);
+  if (input.title?.trim()) form.append("title", input.title.trim());
+  for (const file of input.files) form.append("files", file);
+  return apiFetch<KBDocument[]>("/documents/", { method: "POST", body: form });
+}
+
+export function deleteClassNote(id: number) {
+  return apiFetch<void>(`/documents/${id}/`, { method: "DELETE" });
+}
+
+export function mediaUrl(path: string | null | undefined) {
+  if (!path) return "";
+  if (path.startsWith("http")) return path;
+  const origin = API_BASE.replace(/\/api$/, "");
+  return `${origin}${path.startsWith("/") ? path : `/${path}`}`;
+}
+
+// ---------- Domain Types (matching Django serializers) ----------
+export type School = {
+  id: number;
+  name: string;
+  city: string;
+  principal: string;
+  email: string;
+  phone: string;
+  status: "Active" | "Inactive";
+  student_count: number;
+  class_count: number;
+  teacher_count: number;
+};
+
+export type ClassRoom = {
+  id: number;
+  name: string;
+  school: number;
+  school_name: string;
+  grade: number;
+  class_teacher: number | null;
+  class_teacher_name: string | null;
+  student_count: number;
+};
+
+export type Teacher = {
+  id: number;
+  name: string;
+  email: string;
+  phone: string;
+  school: number;
+  school_name: string;
+  subject: number | null;
+  subject_name: string | null;
+  class_count: number;
+  status: "Active" | "Inactive";
+};
+
+export type Student = {
+  id: number;
+  name: string;
+  email: string;
+  school: number;
+  school_name: string;
+  classroom: number | null;
+  classroom_name: string | null;
+  grade: number;
+  progress: number;
+  status: "Active" | "Inactive";
+};
+
+export type Subject = {
+  id: number;
+  name: string;
+  code: string;
+  grade: number;
+  description: string;
+  qdrant_collection: string;
+  status: "Active" | "Inactive";
+  lesson_count: number;
+  document_count: number;
+};
+
+export type Lesson = {
+  id: number;
+  subject: number;
+  subject_name: string;
+  grade: number;
+  title: string;
+  order: number;
+  description: string;
+  objectives: string;
+  duration_minutes: number;
+  status: "Draft" | "Published";
+  material_count: number;
+  materials?: KBDocument[];
+};
+
+export type KBDocument = {
+  id: number;
+  title: string;
+  file: string;
+  filename: string;
+  file_type: string;
+  size_bytes: number;
+  subject: number;
+  subject_name: string;
+  module_name: string;
+  lesson: number | null;
+  lesson_title: string | null;
+  collection: string;
+  status: "Processing" | "Ready" | "Indexed" | "Stored" | "Failed";
+  chunk_count: number;
+  error: string;
+  created_at: string;
+};
+
+export type DocumentChunk = {
+  id: number;
+  index: number;
+  text: string;
+  qdrant_point_id: string;
+};
+
+export type QdrantCollection = {
+  id: number;
+  name: string;
+  vectors: number;
+  dimension: number;
+  segments: number;
+  status: "Green" | "Yellow" | "Red" | "Unknown";
+  last_synced: string | null;
+};
+
+export type AIModel = {
+  id: number;
+  name: string;
+  slug: string;
+  model_id: string;
+  version: string;
+  role: string;
+  endpoint: string;
+  context_window: string;
+  is_active: boolean;
+  status: "Online" | "Degraded" | "Offline" | "Unknown";
+  latency_ms: number;
+  requests_today: number;
+  uptime: string;
+  gpu_usage: number;
+  last_checked: string | null;
+  last_error: string;
+};
+
+export type VoiceModel = {
+  id: number;
+  name: string;
+  slug: string;
+  type: "Speech-to-Text" | "Text-to-Speech";
+  languages: string;
+  endpoint: string;
+  is_active: boolean;
+  status: "Online" | "Degraded" | "Offline" | "Unknown";
+  latency_ms: number;
+  usage_today: number;
+  last_checked: string | null;
+  last_error: string;
+};
+
+export type DashboardSummary = {
+  counts: {
+    students: number;
+    active_students: number;
+    teachers: number;
+    schools: number;
+    classes: number;
+    subjects: number;
+    lessons: number;
+    published_lessons: number;
+    documents: number;
+  };
+  ai_models: Array<{
+    id: number;
+    name: string;
+    status: string;
+    latency_ms: number;
+    requests_today: number;
+    last_checked: string | null;
+  }>;
+  voice: { online: number; total: number };
+  qdrant: { collections: number; vectors: number };
+  recent_students: Array<{
+    id: number;
+    name: string;
+    email: string;
+    school__name: string;
+    classroom__name: string | null;
+    progress: number;
+    status: string;
+  }>;
+  recent_documents: Array<{
+    id: number;
+    title: string;
+    subject__name: string;
+    status: string;
+    created_at: string;
+  }>;
+};
+
+export type ReportsData = {
+  students_by_school: Array<{ id: number; name: string; students_count: number; avg_progress: number | null }>;
+  progress_by_grade: Array<{ grade: number; students: number; avg_progress: number | null }>;
+  lessons_by_subject: Array<{ id: number; name: string; grade: number; lesson_count: number; document_count: number }>;
+  documents_by_status: Array<{ status: string; count: number }>;
+  ai_usage: Array<{ name: string; requests_today: number }>;
+  classes: Array<{
+    id: number;
+    name: string;
+    grade: number;
+    school__name: string;
+    class_teacher__name: string | null;
+    students_count: number;
+  }>;
+};
+
+export type KnowledgeStatus = {
+  qdrant: {
+    url: string;
+    online: boolean;
+    version: string | null;
+    latency_ms: number;
+    error: string;
+  };
+  collections: number;
+  total_vectors: number;
+  documents: number;
+  documents_by_status: Record<string, number>;
+};
+

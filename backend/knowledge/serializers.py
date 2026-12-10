@@ -19,11 +19,13 @@ class DocumentSerializer(serializers.ModelSerializer):
         model = Document
         fields = [
             "id", "title", "file", "filename", "file_type", "size_bytes", "subject", "subject_name",
-            "module_name", "lesson", "lesson_title", "collection", "status", "chunk_count", "error",
+            "module_name", "lesson", "lesson_title", "collection", "status", "chunk_count",
+            "summary", "key_topics", "suggested_questions", "analyzed_at", "analyzed_by", "error",
             "created_at", "updated_at",
         ]
         read_only_fields = [
-            "file", "file_type", "size_bytes", "collection", "status", "chunk_count", "error",
+            "file", "file_type", "size_bytes", "collection", "status", "chunk_count",
+            "summary", "key_topics", "suggested_questions", "analyzed_at", "analyzed_by", "error",
         ]
 
     def validate(self, attrs):
@@ -48,4 +50,15 @@ class DocumentChunkSerializer(serializers.ModelSerializer):
     class Meta:
         model = DocumentChunk
         fields = ["id", "index", "text", "qdrant_point_id"]
+
+
+class ChatTurnSerializer(serializers.Serializer):
+    role = serializers.ChoiceField(choices=["user", "assistant"])
+    content = serializers.CharField(max_length=4000)
+
+
+class DocumentAskSerializer(serializers.Serializer):
+    question = serializers.CharField(max_length=2000)
+    history = ChatTurnSerializer(many=True, required=False, default=list)
+    tts = serializers.BooleanField(required=False, default=True)
 

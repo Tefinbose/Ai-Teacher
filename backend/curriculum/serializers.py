@@ -46,7 +46,16 @@ class LessonDetailSerializer(LessonSerializer):
 
 
 class LessonCSVImportSerializer(serializers.Serializer):
-    file = serializers.FileField(help_text="CSV with columns: title, order, duration_minutes, status, description, objectives")
+    file = serializers.FileField(help_text="PDF syllabus/lesson file (or CSV)")
+    subject_name = serializers.CharField(required=False, allow_blank=True, max_length=120)
+    subject_code = serializers.CharField(required=False, allow_blank=True, max_length=20)
+    grade = serializers.IntegerField(required=False, allow_null=True, min_value=1, max_value=12)
+    lesson_status = serializers.ChoiceField(
+        choices=[("Published", "Published"), ("Draft", "Draft")],
+        required=False,
+        default="Published",
+    )
+    use_ai = serializers.BooleanField(required=False, default=False)
 
 
 class UploadFilesSerializer(serializers.Serializer):

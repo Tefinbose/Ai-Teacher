@@ -8,6 +8,9 @@ python-dotenv==1.2.4
 # Text extraction for lesson uploads
 pypdf==7.2.0
 python-docx==1.2.0
+python-pptx==1.0.2
+# Voice synthesis (Piper TTS)
+piper-tts==1.8.0
 # Database drivers:
 PyMySQL==1.2.4
 certifi==2026.11.20

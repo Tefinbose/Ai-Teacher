@@ -67,6 +67,13 @@ class Document(TimeStampedModel):
         max_length=12, choices=ProcessingStatus.choices, default=ProcessingStatus.PROCESSING
     )
     chunk_count = models.PositiveIntegerField(default=0)
+    summary = models.TextField(blank=True, help_text="Qwen-generated summary of the document")
+    key_topics = models.JSONField(default=list, blank=True, help_text="Main topics identified in the document")
+    suggested_questions = models.JSONField(
+        default=list, blank=True, help_text="Sample questions answerable strictly from this document"
+    )
+    analyzed_at = models.DateTimeField(null=True, blank=True)
+    analyzed_by = models.CharField(max_length=100, blank=True)
     error = models.TextField(blank=True)
     uploaded_by = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"

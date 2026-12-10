@@ -4,7 +4,8 @@ from rest_framework.decorators import action
 from rest_framework.response import Response
 
 from .models import AIModel, VoiceModel
-from .serializers import AIModelSerializer, TestPromptSerializer, VoiceModelSerializer
+from .piper_tts import synthesize_piper_speech
+from .serializers import AIModelSerializer, PiperSpeakSerializer, TestPromptSerializer, VoiceModelSerializer
 from .services import check_ai_model, check_voice_model, test_prompt
 
 
@@ -50,4 +51,26 @@ class VoiceModelViewSet(viewsets.ModelViewSet):
     def check_all(self, request):
         models = [check_voice_model(m) for m in VoiceModel.objects.filter(is_active=True)]
         return Response(self.get_serializer(models, many=True).data)
+
+    @extend_schema(request=PiperSpeakSerializer, responses=dict)
+    @action(detail=False, methods=["post"], url_path="piper/speak")
+    def piper_speak(self, request):
+        """Synthesize natural-sounding speech with Piper TTS and return base64 WAV audio."""
+        serializer = PiperSpeakSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        res = synthesize_piper_speech(
+            serializer.validated_data["text"],
+            voice_name=serializer.validated_data.get("voice"),
+        )
+        if not res["ok"]:
+            return Response({"ok": False, "error": res["error"]}, status=status.HTTP_502_BAD_GATEWAY)
+        return Response(
+            {
+                "ok": True,
+                "audio_base64": res["audio_base64"],
+                "mime_type": res["mime_type"],
+                "latency_ms": res["latency_ms"],
+                "voice": res["voice"],
+            }
+        )
 

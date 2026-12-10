@@ -26,6 +26,8 @@ EXTENSION_TYPES = {
     ".docx": Document.FileType.DOCX,
     ".txt": Document.FileType.TEXT,
     ".md": Document.FileType.TEXT,
+    ".csv": Document.FileType.TEXT,
+    ".json": Document.FileType.TEXT,
     ".pptx": Document.FileType.PPTX,
     ".mp4": Document.FileType.VIDEO,
     ".mov": Document.FileType.VIDEO,
@@ -34,7 +36,12 @@ EXTENSION_TYPES = {
     ".wav": Document.FileType.AUDIO,
     ".m4a": Document.FileType.AUDIO,
 }
-TEXT_TYPES = {Document.FileType.PDF, Document.FileType.DOCX, Document.FileType.TEXT}
+TEXT_TYPES = {
+    Document.FileType.PDF,
+    Document.FileType.DOCX,
+    Document.FileType.TEXT,
+    Document.FileType.PPTX,
+}
 
 CHUNK_SIZE = 1000  # characters
 CHUNK_OVERLAP = 150
@@ -112,6 +119,13 @@ def process_document(doc: Document) -> Document:
         if embed_and_upsert(doc):
             doc.status = Document.ProcessingStatus.INDEXED
             doc.save(update_fields=["status", "updated_at"])
+
+        try:
+            from .qa import analyze_document
+
+            analyze_document(doc)
+        except Exception:
+            logger.warning("Auto-analysis skipped for document %s", doc.pk, exc_info=True)
     except Exception as exc:
         if isinstance(exc, ValueError):  # expected, e.g. empty/scanned file
             logger.warning("Document %s not processed: %s", doc.pk, exc)
@@ -133,6 +147,25 @@ def extract_text(doc: Document) -> str:
         import docx
 
         return "\n\n".join(p.text for p in docx.Document(path).paragraphs)
+    if doc.file_type == Document.FileType.PPTX:
+        from pptx import Presentation
+
+        slides_text: list[str] = []
+        for idx, slide in enumerate(Presentation(path).slides, start=1):
+            parts: list[str] = []
+            for shape in slide.shapes:
+                if getattr(shape, "has_text_frame", False):
+                    txt = shape.text_frame.text.strip()
+                    if txt:
+                        parts.append(txt)
+                if getattr(shape, "has_table", False):
+                    for row in shape.table.rows:
+                        row_txt = " | ".join(cell.text.strip() for cell in row.cells if cell.text.strip())
+                        if row_txt:
+                            parts.append(row_txt)
+            if parts:
+                slides_text.append(f"[Slide {idx}]\n" + "\n".join(parts))
+        return "\n\n".join(slides_text)
     with open(path, encoding="utf-8", errors="replace") as fh:
         return fh.read()
 

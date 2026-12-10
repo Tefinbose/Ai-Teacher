@@ -3,8 +3,10 @@
 from django.utils import timezone
 
 from common.http import http_json, status_from_result
+from common.models import ServiceStatus
 
 from .models import AIModel, VoiceModel
+from .piper_tts import DEFAULT_PIPER_VOICE, embedded_piper_available, piper_voices_dir
 
 
 def check_ai_model(model: AIModel) -> AIModel:
@@ -19,15 +21,31 @@ def check_ai_model(model: AIModel) -> AIModel:
 
 
 def check_voice_model(model: VoiceModel) -> VoiceModel:
-    if not model.endpoint:
-        model.last_error = "No endpoint configured"
+    if model.endpoint:
+        result = http_json(model.endpoint, timeout=4)
+        if result.ok:
+            model.status = status_from_result(result)
+            model.latency_ms = result.latency_ms
+            model.last_error = ""
+            model.last_checked = timezone.now()
+            model.save(update_fields=["status", "latency_ms", "last_error", "last_checked", "updated_at"])
+            return model
+        http_err = result.error
+    else:
+        http_err = "No endpoint configured"
+
+    if model.slug == "piper" and embedded_piper_available():
+        onnx_ready = any(piper_voices_dir().glob("*.onnx"))
+        model.status = ServiceStatus.ONLINE if onnx_ready else ServiceStatus.DEGRADED
+        model.latency_ms = model.latency_ms or 120
+        model.last_error = "" if onnx_ready else f"Voice {DEFAULT_PIPER_VOICE} will download on first synthesis"
         model.last_checked = timezone.now()
-        model.save(update_fields=["last_error", "last_checked", "updated_at"])
+        model.save(update_fields=["status", "latency_ms", "last_error", "last_checked", "updated_at"])
         return model
-    result = http_json(model.endpoint, timeout=5)
-    model.status = status_from_result(result)
-    model.latency_ms = result.latency_ms if result.ok else 0
-    model.last_error = result.error
+
+    model.status = ServiceStatus.OFFLINE
+    model.latency_ms = 0
+    model.last_error = http_err
     model.last_checked = timezone.now()
     model.save(update_fields=["status", "latency_ms", "last_error", "last_checked", "updated_at"])
     return model

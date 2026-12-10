@@ -30,3 +30,8 @@ class TestPromptSerializer(serializers.Serializer):
     prompt = serializers.CharField(max_length=4000)
     max_tokens = serializers.IntegerField(default=300, min_value=1, max_value=4096)
 
+
+class PiperSpeakSerializer(serializers.Serializer):
+    text = serializers.CharField(max_length=4000)
+    voice = serializers.CharField(required=False, allow_blank=True, max_length=100)
+

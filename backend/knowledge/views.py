@@ -5,10 +5,13 @@ from rest_framework.decorators import action, api_view
 from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
 from rest_framework.response import Response
 
+from ai_services.piper_tts import synthesize_piper_speech
 from curriculum.models import Lesson, Subject
 
 from .models import Document, QdrantCollection
+from .qa import analyze_document, answer_document_question
 from .serializers import (
+    DocumentAskSerializer,
     DocumentChunkSerializer,
     DocumentSerializer,
     DocumentUploadSerializer,
@@ -73,6 +76,42 @@ class DocumentViewSet(
         """Preview the extracted text chunks."""
         page = self.paginate_queryset(self.get_object().chunks.all())
         return self.get_paginated_response(DocumentChunkSerializer(page, many=True).data)
+
+    @extend_schema(request=None, responses=DocumentSerializer)
+    @action(detail=True, methods=["post"])
+    def analyze(self, request, pk=None):
+        """Analyse the document content using Qwen (summary, key topics, sample questions)."""
+        doc = analyze_document(self.get_object())
+        return Response(self.get_serializer(doc).data)
+
+    @extend_schema(request=DocumentAskSerializer, responses=dict)
+    @action(detail=True, methods=["post"])
+    def ask(self, request, pk=None):
+        """Ask a question strictly grounded in this document using Qwen, with Piper TTS on verified answers."""
+        doc = self.get_object()
+        serializer = DocumentAskSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+
+        result = answer_document_question(
+            doc,
+            question=serializer.validated_data["question"],
+            history=serializer.validated_data.get("history") or [],
+        )
+        if not result["ok"]:
+            return Response(result, status=status.HTTP_502_BAD_GATEWAY)
+
+        # Convert verified answers into speech using Piper TTS
+        if result.get("verified") and serializer.validated_data.get("tts", True):
+            tts_res = synthesize_piper_speech(result["reply"])
+            if tts_res["ok"]:
+                result["audio_base64"] = tts_res["audio_base64"]
+                result["audio_mime"] = tts_res["mime_type"]
+                result["tts_voice"] = tts_res["voice"]
+                result["tts_latency_ms"] = tts_res["latency_ms"]
+            else:
+                result["tts_error"] = tts_res["error"]
+
+        return Response(result)
 
 
 class QdrantCollectionViewSet(viewsets.ReadOnlyModelViewSet):

@@ -2,8 +2,9 @@
 
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { ArrowLeft, Download, Eye, Loader, Trash, Upload } from "lucide-react";
+import { ArrowLeft, Download, Eye, Loader, Mic, Trash, Upload } from "lucide-react";
 import { Badge, ErrorBanner, PageHeader } from "@/components/ui";
+import { DocumentVoiceModal } from "./DocumentVoiceModal";
 import {
   apiFetch,
   deleteClassNote,
@@ -14,7 +15,7 @@ import {
   uploadClassNotes,
 } from "@/lib/api";
 
-const ACCEPT = ".pdf,.docx,.pptx,.txt,.md";
+const ACCEPT = ".pdf,.docx,.pptx,.txt,.md,.csv,.json";
 
 function formatSize(bytes: number) {
   if (bytes < 1024) return `${bytes} B`;
@@ -52,6 +53,7 @@ export function ClassNotesView({ subjectId }: { subjectId: string }) {
 
   const [query, setQuery] = useState("");
   const [moduleFilter, setModuleFilter] = useState("All");
+  const [voiceTarget, setVoiceTarget] = useState<{ doc: KBDocument; module: string } | null>(null);
 
   async function load() {
     setLoading(true);
@@ -245,7 +247,7 @@ export function ClassNotesView({ subjectId }: { subjectId: string }) {
         >
           <Upload className="size-5 text-slate-400" />
           <span className="mt-2 text-sm font-medium text-slate-700">Drop files here or browse</span>
-          <span className="mt-1 text-xs text-slate-500">PDF, DOCX, PPTX, TXT, MD</span>
+          <span className="mt-1 text-xs text-slate-500">PDF, DOCX, PPTX, TXT, MD, CSV, JSON</span>
           <input
             type="file"
             multiple
@@ -353,27 +355,36 @@ export function ClassNotesView({ subjectId }: { subjectId: string }) {
                             </td>
                             <td className="px-4 py-3 text-right whitespace-nowrap">
                               {href && (
-                                <>
-                                  <a
-                                    href={href}
-                                    target="_blank"
-                                    rel="noreferrer"
-                                    title="Preview"
-                                    aria-label={`Preview ${doc.title}`}
-                                    className="inline-flex rounded-md p-1.5 text-slate-500 hover:bg-brand-blue/10 hover:text-brand-blue"
-                                  >
-                                    <Eye className="size-4" />
-                                  </a>
-                                  <a
-                                    href={href}
-                                    download={doc.filename}
-                                    title="Download"
-                                    aria-label={`Download ${doc.title}`}
-                                    className="inline-flex rounded-md p-1.5 text-slate-500 hover:bg-brand-blue/10 hover:text-brand-blue"
-                                  >
-                                    <Download className="size-4" />
-                                  </a>
-                                </>
+                                <a
+                                  href={href}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  title="Preview"
+                                  aria-label={`Preview ${doc.title}`}
+                                  className="inline-flex rounded-md p-1.5 text-slate-500 hover:bg-brand-blue/10 hover:text-brand-blue"
+                                >
+                                  <Eye className="size-4" />
+                                </a>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => setVoiceTarget({ doc, module })}
+                                title="Voice interaction"
+                                aria-label={`Voice interaction for ${doc.title}`}
+                                className="inline-flex rounded-md p-1.5 text-slate-500 hover:bg-brand-blue/10 hover:text-brand-blue"
+                              >
+                                <Mic className="size-4" />
+                              </button>
+                              {href && (
+                                <a
+                                  href={href}
+                                  download={doc.filename}
+                                  title="Download"
+                                  aria-label={`Download ${doc.title}`}
+                                  className="inline-flex rounded-md p-1.5 text-slate-500 hover:bg-brand-blue/10 hover:text-brand-blue"
+                                >
+                                  <Download className="size-4" />
+                                </a>
                               )}
                               <button
                                 type="button"
@@ -396,6 +407,14 @@ export function ClassNotesView({ subjectId }: { subjectId: string }) {
           </div>
         )}
       </div>
+      {voiceTarget && (
+        <DocumentVoiceModal
+          doc={voiceTarget.doc}
+          moduleName={voiceTarget.module}
+          subjectName={subject?.name}
+          onClose={() => setVoiceTarget(null)}
+        />
+      )}
     </>
   );
 }

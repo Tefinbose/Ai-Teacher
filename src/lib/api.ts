@@ -25,6 +25,16 @@ export class ApiError extends Error {
 }
 
 function extractErrorMessage(data: unknown, fallback: string): string {
+  if (typeof data === "string" && data.trim()) {
+    const excVal = data.match(/<pre class="exception_value">([\s\S]*?)<\/pre>/i);
+    const title = data.match(/<title>([\s\S]*?)<\/title>/i);
+    if (title?.[1]) {
+      const cleanTitle = title[1].replace(/\s+/g, " ").trim();
+      const cleanVal = excVal?.[1]?.replace(/&quot;/g, '"').replace(/&#x27;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/\s+/g, " ").trim();
+      return cleanVal ? `${cleanTitle}: ${cleanVal}` : cleanTitle;
+    }
+    return fallback;
+  }
   if (!data || typeof data !== "object") return fallback;
   const obj = data as Record<string, unknown>;
   if (typeof obj.detail === "string") return obj.detail;
@@ -91,7 +101,7 @@ export async function apiListAll<T>(path: string): Promise<T[]> {
   const items: T[] = [];
   let next: string | null = path;
   while (next) {
-    const data = await apiFetch<Paginated<T> | T[]>(next);
+    const data: Paginated<T> | T[] = await apiFetch<Paginated<T> | T[]>(next);
     if (Array.isArray(data)) return data;
     items.push(...data.results);
     next = data.next;
@@ -222,9 +232,62 @@ export type KBDocument = {
   collection: string;
   status: "Processing" | "Ready" | "Indexed" | "Stored" | "Failed";
   chunk_count: number;
+  summary?: string;
+  key_topics?: string[];
+  suggested_questions?: string[];
+  analyzed_at?: string | null;
+  analyzed_by?: string;
   error: string;
   created_at: string;
 };
+
+export type DocumentAskResponse = {
+  ok: boolean;
+  response_type: "verified_answer" | "clarification" | "not_in_document" | "error";
+  verified: boolean;
+  reply?: string;
+  error?: string;
+  citations?: number[];
+  evidence?: string;
+  model?: string;
+  latency_ms?: number;
+  audio_base64?: string;
+  audio_mime?: string;
+  tts_voice?: string;
+  tts_latency_ms?: number;
+  tts_error?: string;
+};
+
+export function analyzeDocument(docId: number) {
+  return apiFetch<KBDocument>(`/documents/${docId}/analyze/`, { method: "POST" });
+}
+
+export function askDocument(
+  docId: number,
+  input: {
+    question: string;
+    history?: Array<{ role: "user" | "assistant"; content: string }>;
+    tts?: boolean;
+  },
+) {
+  return apiFetch<DocumentAskResponse>(`/documents/${docId}/ask/`, {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export function synthesizePiperSpeech(text: string) {
+  return apiFetch<{
+    ok: boolean;
+    audio_base64: string;
+    mime_type: string;
+    latency_ms: number;
+    voice: string;
+  }>("/voice-models/piper/speak/", {
+    method: "POST",
+    body: JSON.stringify({ text }),
+  });
+}
 
 export type DocumentChunk = {
   id: number;

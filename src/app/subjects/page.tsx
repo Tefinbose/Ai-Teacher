@@ -7,6 +7,7 @@ import { Badge, PageHeader } from "@/components/ui";
 import { CrudTable, SelectOption } from "@/components/ui/CrudTable";
 import { Tabs } from "@/components/ui/Tabs";
 import { apiFetch, apiList, KBDocument, Lesson, Subject } from "@/lib/api";
+import { ImportCurriculumModal } from "./ImportCurriculumModal";
 
 const gradeOptions: SelectOption[] = Array.from({ length: 12 }, (_, i) => ({
   value: i + 1,
@@ -18,6 +19,7 @@ export default function SubjectsPage() {
   const [refreshKey, setRefreshKey] = useState(0);
 
   // Modals
+  const [importOpen, setImportOpen] = useState(false);
   const [csvOpen, setCsvOpen] = useState(false);
   const [csvSubjectId, setCsvSubjectId] = useState<string>("");
   const [csvResult, setCsvResult] = useState<string | null>(null);
@@ -101,12 +103,12 @@ export default function SubjectsPage() {
         { method: "POST", body: form },
       );
       setCsvResult(
-        `Created ${res.created}, updated ${res.updated}` +
-          (res.errors.length ? ` · ${res.errors.length} row error(s)` : ""),
+        `Extracted ${res.created + res.updated} lesson(s) (${res.created} new, ${res.updated} updated)` +
+          (res.errors.length ? ` · ${res.errors.length} issue(s)` : ""),
       );
       setRefreshKey((k) => k + 1);
     } catch (err) {
-      setCsvResult(err instanceof Error ? err.message : "CSV import failed.");
+      setCsvResult(err instanceof Error ? err.message : "PDF import failed.");
     } finally {
       setCsvBusy(false);
     }
@@ -127,6 +129,14 @@ export default function SubjectsPage() {
                 entity="Subject"
                 endpoint="/subjects/"
                 refreshKey={refreshKey}
+                toolbarActions={
+                  <button
+                    onClick={() => setImportOpen(true)}
+                    className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 text-sm font-medium text-slate-700 hover:bg-slate-50"
+                  >
+                    <Upload className="size-4" /> Upload Subjects &amp; Lessons
+                  </button>
+                }
                 columns={[
                   { key: "code", label: "Code" },
                   { key: "name", label: "Subject" },
@@ -171,7 +181,7 @@ export default function SubjectsPage() {
                     }}
                     className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 text-sm font-medium text-slate-700 hover:bg-slate-50"
                   >
-                    <Upload className="size-4" /> Import CSV
+                    <Upload className="size-4" /> Import PDF
                   </button>
                 }
                 rowActions={(lesson) => (
@@ -206,12 +216,20 @@ export default function SubjectsPage() {
         ]}
       />
 
-      {/* Bulk CSV import modal */}
+      {/* Bulk subjects + lessons import */}
+      {importOpen && (
+        <ImportCurriculumModal
+          onClose={() => setImportOpen(false)}
+          onImported={() => setRefreshKey((k) => k + 1)}
+        />
+      )}
+
+      {/* Bulk PDF lesson import modal */}
       {csvOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">
           <form onSubmit={handleCsvImport} className="w-full max-w-md rounded-2xl bg-white shadow-xl">
             <div className="flex items-center justify-between border-b border-slate-200 px-5 py-4">
-              <h3 className="font-semibold text-slate-900">Bulk Import Lessons (CSV)</h3>
+              <h3 className="font-semibold text-slate-900">Import Lessons from PDF</h3>
               <button type="button" onClick={() => setCsvOpen(false)} className="rounded-md p-1 text-slate-500 hover:bg-slate-100">
                 <X className="size-5" />
               </button>
@@ -232,11 +250,11 @@ export default function SubjectsPage() {
                 </select>
               </label>
               <label className="block">
-                <span className="mb-1.5 block font-medium text-slate-700">CSV file</span>
-                <input name="file" type="file" accept=".csv" required className="block w-full text-xs text-slate-600" />
+                <span className="mb-1.5 block font-medium text-slate-700">PDF file</span>
+                <input name="file" type="file" accept=".pdf,application/pdf" required className="block w-full text-xs text-slate-600" />
               </label>
-              <p className="rounded-lg bg-slate-50 p-3 font-mono text-xs text-slate-500">
-                Columns: title, order, duration_minutes, status, description, objectives
+              <p className="rounded-lg bg-slate-50 p-3 text-xs text-slate-500">
+                Extracts Lesson / Chapter / Unit headings from the PDF into this subject and stores the PDF for Q&amp;A.
               </p>
               {csvResult && (
                 <p className="rounded-lg bg-brand-blue/10 px-3 py-2 text-xs font-medium text-brand-blue">

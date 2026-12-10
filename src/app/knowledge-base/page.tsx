@@ -1,9 +1,10 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { Database, Eye, FileText, Layers, Loader, RefreshCw, Server, Upload, X } from "lucide-react";
+import { Database, Eye, FileText, Layers, Loader, Mic, RefreshCw, Server, Upload, X } from "lucide-react";
 import { Badge, Card, CardTitle, ErrorBanner, PageHeader, StatCard } from "@/components/ui";
 import { CrudTable } from "@/components/ui/CrudTable";
+import { DocumentVoiceModal } from "@/app/subjects/[subjectId]/notes/DocumentVoiceModal";
 import {
   apiFetch,
   apiList,
@@ -35,6 +36,7 @@ export default function KnowledgeBasePage() {
   const [chunkDoc, setChunkDoc] = useState<KBDocument | null>(null);
   const [chunks, setChunks] = useState<DocumentChunk[]>([]);
   const [chunksLoading, setChunksLoading] = useState(false);
+  const [voiceDoc, setVoiceDoc] = useState<KBDocument | null>(null);
 
   const loadMeta = useCallback(async () => {
     try {
@@ -247,6 +249,13 @@ export default function KnowledgeBasePage() {
               <Eye className="size-4" />
             </button>
             <button
+              onClick={() => setVoiceDoc(doc)}
+              title="Ask Qwen & Piper Voice Q&A"
+              className="rounded-md p-1.5 text-slate-500 hover:bg-brand-blue/10 hover:text-brand-blue"
+            >
+              <Mic className="size-4" />
+            </button>
+            <button
               onClick={() => reprocessDoc(doc.id, reload)}
               title="Reprocess"
               className="rounded-md p-1.5 text-slate-500 hover:bg-brand-blue/10 hover:text-brand-blue"
@@ -379,6 +388,14 @@ export default function KnowledgeBasePage() {
             </div>
           </div>
         </div>
+      )}
+      {voiceDoc && (
+        <DocumentVoiceModal
+          doc={voiceDoc}
+          moduleName={voiceDoc.module_name || "General"}
+          subjectName={voiceDoc.subject_name}
+          onClose={() => setVoiceDoc(null)}
+        />
       )}
     </>
   );

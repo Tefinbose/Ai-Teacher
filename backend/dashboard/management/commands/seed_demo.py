@@ -67,12 +67,12 @@ STUDENTS = [
 ]
 
 AI_MODELS = [
-    dict(name="Mistral", slug="mistral", model_id="mistral-7b-instruct", version="Mistral 7B Instruct v0.3",
-         role="Primary tutor / explanations", endpoint="http://localhost:8001/v1", context_window="32K",
+    dict(name="Mistral", slug="mistral", model_id="redule26/ministral-8b:latest", version="Ministral 8B (Ollama)",
+         role="Primary tutor / explanations", endpoint="http://localhost:11434/v1", context_window="32K",
          status="Online", latency_ms=420, requests_today=12840, uptime=99.9, gpu_usage=68),
-    dict(name="Qwen", slug="qwen", model_id="qwen2.5-7b-instruct", version="Qwen2.5 7B Instruct",
-         role="Quiz generation / multilingual", endpoint="http://localhost:8002/v1", context_window="128K",
-         status="Degraded", latency_ms=910, requests_today=6420, uptime=98.2, gpu_usage=84),
+    dict(name="Qwen", slug="qwen", model_id="qwen2.5:3b", version="Qwen2.5 3B Instruct (Ollama)",
+         role="Document analysis, grounded Q&A & multilingual", endpoint="http://localhost:11434/v1", context_window="32K",
+         status="Online", latency_ms=350, requests_today=6420, uptime=99.5, gpu_usage=54),
 ]
 
 VOICE_MODELS = [

@@ -5,7 +5,14 @@ from common.models import GRADE_CHOICES, Status, TimeStampedModel
 
 
 class School(TimeStampedModel):
+    class Curriculum(models.TextChoices):
+        SCERT = "SCERT", "Kerala SCERT / State Syllabus"
+        CBSE = "CBSE", "CBSE"
+        NCERT = "NCERT", "NCERT"
+        OTHER = "OTHER", "Other"
+
     name = models.CharField(max_length=200, unique=True)
+    curriculum = models.CharField(max_length=10, choices=Curriculum.choices, default=Curriculum.SCERT)
     city = models.CharField(max_length=100, blank=True)
     principal = models.CharField(max_length=150, blank=True)
     email = models.EmailField(blank=True)

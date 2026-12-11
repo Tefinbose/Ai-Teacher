@@ -39,6 +39,7 @@ INSTALLED_APPS = [
     "curriculum",
     "knowledge",
     "ai_services",
+    "classroom",
     "dashboard",
 ]
 
@@ -177,3 +178,13 @@ QDRANT_URL = os.getenv("QDRANT_URL", "http://localhost:6333")
 QDRANT_API_KEY = os.getenv("QDRANT_API_KEY", "")
 MAX_UPLOAD_MB = int(os.getenv("MAX_UPLOAD_MB", "50"))
 DATA_UPLOAD_MAX_MEMORY_SIZE = MAX_UPLOAD_MB * 1024 * 1024
+
+# Gemini teaching provider (credentials remain server-side)
+GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "")
+GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
+GEMINI_EMBEDDING_MODEL = os.getenv("GEMINI_EMBEDDING_MODEL", "gemini-embedding-001")
+GEMINI_EMBEDDING_DIMENSION = int(os.getenv("GEMINI_EMBEDDING_DIMENSION", "768"))
+TAVUS_API_KEY = os.getenv("TAVUS_API_KEY", "")
+TAVUS_PAL_ID = os.getenv("TAVUS_PAL_ID", "")
+TAVUS_LLM_SHARED_SECRET = os.getenv("TAVUS_LLM_SHARED_SECRET", "")
+TAVUS_API_BASE = os.getenv("TAVUS_API_BASE", "https://tavusapi.com/v2")

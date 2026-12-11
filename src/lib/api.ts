@@ -143,6 +143,7 @@ export function mediaUrl(path: string | null | undefined) {
 export type School = {
   id: number;
   name: string;
+  curriculum: "SCERT" | "CBSE" | "NCERT" | "OTHER";
   city: string;
   principal: string;
   email: string;
@@ -226,6 +227,8 @@ export type KBDocument = {
   size_bytes: number;
   subject: number;
   subject_name: string;
+  school: number | null;
+  curriculum: "SCERT" | "CBSE" | "NCERT" | "OTHER";
   module_name: string;
   lesson: number | null;
   lesson_title: string | null;
@@ -410,3 +413,76 @@ export type KnowledgeStatus = {
   documents_by_status: Record<string, number>;
 };
 
+
+
+// ---------- Virtual classroom / Tavus ----------
+export type TeachingSession = {
+  id: number;
+  public_id: string;
+  student: number;
+  subject: number;
+  subject_name: string;
+  grade: number;
+  lesson: number;
+  lesson_title: string;
+  language: "en" | "ml";
+  status: "Created" | "Active" | "Completed" | "Failed";
+  tavus_conversation_id: string;
+  conversation_url: string;
+  transcript: Array<Record<string, unknown>>;
+  covered_concepts: string[];
+  summary: string;
+  started_at: string | null;
+  ended_at: string | null;
+  created_at: string;
+};
+
+export type ClassAssessment = {
+  id: number;
+  session: number;
+  questions: Array<{
+    id: string;
+    type: "mcq";
+    question: string;
+    options: string[];
+    explanation?: string;
+    concept?: string;
+    // Do not display this field to the student before submission.
+    correct_option?: number;
+  }>;
+  answers: Array<Record<string, unknown>>;
+  score: number | null;
+  max_score: number;
+  feedback: string;
+  completed_at: string | null;
+};
+
+export function startTeachingSession(input: {
+  student_id: number;
+  subject_id: number;
+  lesson_id: number;
+  language: "en" | "ml";
+}) {
+  return apiFetch<{ session: TeachingSession; tavus: Record<string, unknown> }>("/teaching/sessions/", {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export function finishTeachingSession(publicId: string, input: {
+  transcript?: Array<Record<string, unknown>>;
+  covered_concepts?: string[];
+  summary?: string;
+}) {
+  return apiFetch<{ session: TeachingSession; assessment: ClassAssessment | null; assessment_status: string }>(
+    `/teaching/sessions/${publicId}/finish/`,
+    { method: "POST", body: JSON.stringify(input) },
+  );
+}
+
+export function submitClassAssessment(publicId: string, answers: Array<{ question_id: string; selected_option: number }>) {
+  return apiFetch<ClassAssessment>(`/teaching/sessions/${publicId}/assessment/submit/`, {
+    method: "POST",
+    body: JSON.stringify({ answers }),
+  });
+}

@@ -7,6 +7,7 @@ from rest_framework.response import Response
 
 from ai_services.piper_tts import synthesize_piper_speech
 from curriculum.models import Lesson, Subject
+from schools.models import School
 
 from .models import Document, QdrantCollection
 from .qa import analyze_document, answer_document_question
@@ -17,7 +18,7 @@ from .serializers import (
     DocumentUploadSerializer,
     QdrantCollectionSerializer,
 )
-from .services import create_documents, process_document, qdrant_status, sync_qdrant_collections
+from .services import create_documents, delete_document_vectors, process_document, qdrant_status, sync_qdrant_collections
 
 
 class DocumentViewSet(
@@ -34,12 +35,12 @@ class DocumentViewSet(
 
     serializer_class = DocumentSerializer
     parser_classes = [MultiPartParser, FormParser, JSONParser]
-    filterset_fields = ["subject", "lesson", "status", "file_type", "collection", "module_name"]
+    filterset_fields = ["subject", "school", "curriculum", "lesson", "status", "file_type", "collection", "module_name"]
     search_fields = ["title", "subject__name", "lesson__title", "module_name"]
     ordering_fields = ["created_at", "title", "chunk_count"]
 
     def get_queryset(self):
-        return Document.objects.select_related("subject", "lesson")
+        return Document.objects.select_related("subject", "school", "lesson")
 
     @extend_schema(request={"multipart/form-data": DocumentUploadSerializer}, responses=DocumentSerializer(many=True))
     def create(self, request, *args, **kwargs):
@@ -50,9 +51,12 @@ class DocumentViewSet(
         lesson = None
         if data.get("lesson"):
             lesson = get_object_or_404(Lesson, pk=data["lesson"], subject=subject)
+        school = get_object_or_404(School, pk=data["school"]) if data.get("school") else None
         docs = create_documents(
             data["files"],
             subject=subject,
+            school=school,
+            curriculum=data.get("curriculum") or (school.curriculum if school else "SCERT"),
             lesson=lesson,
             user=request.user,
             module_name=data.get("module", ""),
@@ -61,6 +65,11 @@ class DocumentViewSet(
         return Response(DocumentSerializer(docs, many=True, context={"request": request}).data, status=201)
 
     def perform_destroy(self, instance):
+        try:
+            delete_document_vectors(instance)
+        except Exception:
+            # Do not block admin deletion on a temporary vector-store outage; orphan cleanup can be retried.
+            pass
         instance.file.delete(save=False)  # remove the file from disk too
         instance.delete()
 

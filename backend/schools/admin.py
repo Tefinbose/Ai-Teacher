@@ -5,8 +5,8 @@ from .models import ClassRoom, School, Student, Teacher
 
 @admin.register(School)
 class SchoolAdmin(admin.ModelAdmin):
-    list_display = ["name", "city", "principal", "status"]
-    list_filter = ["status", "city"]
+    list_display = ["name", "curriculum", "city", "principal", "status"]
+    list_filter = ["status", "curriculum", "city"]
     search_fields = ["name", "city", "principal"]
 
 

@@ -4,6 +4,7 @@ from django.contrib import admin
 from django.urls import include, path
 from drf_spectacular.views import SpectacularAPIView, SpectacularSwaggerView
 from rest_framework_simplejwt.views import TokenObtainPairView, TokenRefreshView
+from classroom.tavus_llm import tavus_chat_completions
 
 urlpatterns = [
     path("admin/", admin.site.urls),
@@ -15,6 +16,8 @@ urlpatterns = [
     path("api/", include("curriculum.urls")),
     path("api/", include("knowledge.urls")),
     path("api/", include("ai_services.urls")),
+    path("api/", include("classroom.urls")),
+    path("api/tavus/v1/chat/completions", tavus_chat_completions, name="tavus-custom-llm"),
     path("api/", include("dashboard.urls")),
     # API docs
     path("api/schema/", SpectacularAPIView.as_view(), name="schema"),

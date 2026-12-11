@@ -16,3 +16,6 @@ PyMySQL==1.2.4
 certifi==2026.11.20
 mysqlclient==2.3.2
 psycopg[binary]==3.3.9
+
+# Hosted Gemini teaching model
+google-genai>=1.0.0,<2.0.0

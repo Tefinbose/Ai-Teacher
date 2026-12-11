@@ -1,6 +1,7 @@
 import {
   BookOpen,
   GraduationCap,
+  Video,
   LayoutDashboard,
   School,
   Users,
@@ -27,6 +28,7 @@ export const navGroups: NavGroup[] = [
   {
     title: "Management",
     items: [
+      { label: "Live Classroom", href: "/classroom", icon: Video },
       { label: "Students", href: "/students", icon: GraduationCap },
       { label: "Teachers", href: "/teachers", icon: Users },
       { label: "Schools & Classes", href: "/schools", icon: School },

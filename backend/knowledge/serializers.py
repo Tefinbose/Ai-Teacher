@@ -19,7 +19,7 @@ class DocumentSerializer(serializers.ModelSerializer):
         model = Document
         fields = [
             "id", "title", "file", "filename", "file_type", "size_bytes", "subject", "subject_name",
-            "module_name", "lesson", "lesson_title", "collection", "status", "chunk_count",
+            "school", "curriculum", "module_name", "lesson", "lesson_title", "collection", "status", "chunk_count",
             "summary", "key_topics", "suggested_questions", "analyzed_at", "analyzed_by", "error",
             "created_at", "updated_at",
         ]
@@ -40,6 +40,8 @@ class DocumentUploadSerializer(serializers.Serializer):
     """POST /api/documents/ (multipart)."""
 
     subject = serializers.IntegerField()
+    school = serializers.IntegerField(required=False, allow_null=True)
+    curriculum = serializers.ChoiceField(choices=[("SCERT", "SCERT"), ("CBSE", "CBSE"), ("NCERT", "NCERT"), ("OTHER", "Other")], required=False, allow_null=True)
     lesson = serializers.IntegerField(required=False, allow_null=True)
     module = serializers.CharField(required=False, allow_blank=True, max_length=120)
     title = serializers.CharField(required=False, allow_blank=True, max_length=255)

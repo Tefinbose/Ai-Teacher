@@ -1,12 +1,16 @@
 from drf_spectacular.utils import extend_schema
 from rest_framework import status, viewsets
 from rest_framework.decorators import action
+from rest_framework.views import APIView
 from rest_framework.response import Response
 
 from .models import AIModel, VoiceModel
 from .piper_tts import synthesize_piper_speech
-from .serializers import AIModelSerializer, PiperSpeakSerializer, TestPromptSerializer, VoiceModelSerializer
+from .serializers import (
+    AIModelSerializer, PiperSpeakSerializer, TeachingAskSerializer, TestPromptSerializer, VoiceModelSerializer,
+)
 from .services import check_ai_model, check_voice_model, test_prompt
+from .teaching import generate_teaching_response
 
 
 class AIModelViewSet(viewsets.ModelViewSet):
@@ -74,3 +78,21 @@ class VoiceModelViewSet(viewsets.ModelViewSet):
             }
         )
 
+
+
+class TeachingAskView(APIView):
+    """First student-facing teaching endpoint, backed by Gemini."""
+
+    @extend_schema(request=TeachingAskSerializer, responses=dict)
+    def post(self, request):
+        serializer = TeachingAskSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        result = generate_teaching_response(**serializer.validated_data)
+        if not result["ok"]:
+            response_status = (
+                status.HTTP_503_SERVICE_UNAVAILABLE
+                if result.get("status") == "not_configured"
+                else status.HTTP_502_BAD_GATEWAY
+            )
+            return Response(result, status=response_status)
+        return Response(result, status=status.HTTP_200_OK)

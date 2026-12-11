@@ -8,6 +8,7 @@ Processing currently runs synchronously in the request. For large files move
 
 import logging
 import re
+import uuid
 from pathlib import Path
 
 from django.conf import settings
@@ -56,7 +57,7 @@ def detect_file_type(filename: str) -> str:
     return EXTENSION_TYPES[ext]
 
 
-def create_documents(files, subject, lesson=None, user=None, module_name="", title="") -> list[Document]:
+def create_documents(files, subject, lesson=None, school=None, curriculum="SCERT", user=None, module_name="", title="") -> list[Document]:
     """Validate, store and process uploaded files for a subject (and optional lesson/module)."""
     max_bytes = settings.MAX_UPLOAD_MB * 1024 * 1024
     file_types = []
@@ -78,6 +79,8 @@ def create_documents(files, subject, lesson=None, user=None, module_name="", tit
             file_type=file_type,
             size_bytes=f.size,
             subject=subject,
+            school=school,
+            curriculum=curriculum or (school.curriculum if school else "SCERT"),
             module_name=module,
             lesson=lesson,
             collection=subject.qdrant_collection,
@@ -116,16 +119,20 @@ def process_document(doc: Document) -> Document:
             doc.status = Document.ProcessingStatus.READY
             doc.save(update_fields=["chunk_count", "status", "updated_at"])
 
-        if embed_and_upsert(doc):
-            doc.status = Document.ProcessingStatus.INDEXED
-            doc.save(update_fields=["status", "updated_at"])
-
         try:
-            from .qa import analyze_document
+            indexed = embed_and_upsert(doc)
+        except Exception as index_exc:
+            # Keep extracted chunks usable in the admin preview; indexing can be retried.
+            logger.warning("Qdrant indexing deferred for document %s: %s", doc.pk, index_exc)
+            doc.error = f"Text extracted; vector indexing pending: {str(index_exc)[:1500]}"
+            doc.status = Document.ProcessingStatus.READY
+            doc.save(update_fields=["status", "error", "updated_at"])
+        else:
+            if indexed:
+                doc.status = Document.ProcessingStatus.INDEXED
+                doc.error = ""
+                doc.save(update_fields=["status", "error", "updated_at"])
 
-            analyze_document(doc)
-        except Exception:
-            logger.warning("Auto-analysis skipped for document %s", doc.pk, exc_info=True)
     except Exception as exc:
         if isinstance(exc, ValueError):  # expected, e.g. empty/scanned file
             logger.warning("Document %s not processed: %s", doc.pk, exc)
@@ -193,19 +200,148 @@ def chunk_text(text: str, size: int = CHUNK_SIZE, overlap: int = CHUNK_OVERLAP) 
     return chunks
 
 
+def _gemini_embed(texts: list[str], *, task_type: str) -> list[list[float]]:
+    """Create Gemini embeddings. The API key is read only on the server."""
+    if not settings.GEMINI_API_KEY:
+        raise RuntimeError("GEMINI_API_KEY is required to create curriculum embeddings.")
+    from google import genai
+    from google.genai import types
+
+    client = genai.Client(api_key=settings.GEMINI_API_KEY)
+    response = client.models.embed_content(
+        model=settings.GEMINI_EMBEDDING_MODEL,
+        contents=texts,
+        config=types.EmbedContentConfig(
+            task_type=task_type,
+            output_dimensionality=settings.GEMINI_EMBEDDING_DIMENSION,
+        ),
+    )
+    vectors = [list(item.values) for item in (response.embeddings or [])]
+    if len(vectors) != len(texts):
+        raise RuntimeError("Gemini returned an unexpected number of embeddings.")
+    return vectors
+
+
+def _ensure_qdrant_collection(name: str) -> None:
+    base = settings.QDRANT_URL.rstrip("/")
+    headers = _qdrant_headers()
+    info = http_json(f"{base}/collections/{name}", headers=headers, timeout=8)
+    if info.ok:
+        cfg = info.data.get("result", {}).get("config", {}).get("params", {}).get("vectors", {})
+        size = cfg.get("size") if isinstance(cfg, dict) else None
+        if size and size != settings.GEMINI_EMBEDDING_DIMENSION:
+            raise RuntimeError(
+                f"Qdrant collection '{name}' uses {size} dimensions; configured Gemini embeddings use "
+                f"{settings.GEMINI_EMBEDDING_DIMENSION}. Create a new collection or migrate its vectors."
+            )
+        return
+    created = http_json(
+        f"{base}/collections/{name}", method="PUT",
+        payload={"vectors": {"size": settings.GEMINI_EMBEDDING_DIMENSION, "distance": "Cosine"}},
+        headers=headers, timeout=15,
+    )
+    if not created.ok:
+        raise RuntimeError(f"Could not create Qdrant collection '{name}': {created.error}")
+
+
+def delete_document_vectors(doc: Document) -> None:
+    """Delete any previous Qdrant points for this document (safe on reprocessing/deletion)."""
+    if not doc.collection:
+        return
+    result = http_json(
+        f"{settings.QDRANT_URL.rstrip('/')}/collections/{doc.collection}/points/delete?wait=true",
+        method="POST",
+        payload={"filter": {"must": [{"key": "document_id", "match": {"value": doc.pk}}]}},
+        headers=_qdrant_headers(), timeout=20,
+    )
+    if not result.ok and result.status_code not in (404,):
+        raise RuntimeError(f"Could not remove stale Qdrant vectors for document {doc.pk}: {result.error}")
+
+
 def embed_and_upsert(doc: Document) -> bool:
-    """Embed the document's chunks and upsert them into Qdrant.
+    """Embed extracted chunks and index them with grade/subject/lesson metadata."""
+    chunks = list(doc.chunks.all())
+    if not chunks:
+        return False
+    if not doc.collection:
+        raise RuntimeError("Document has no target Qdrant collection.")
 
-    TODO (when the embedding service is ready):
-      1. vectors = embed([c.text for c in doc.chunks.all()])   # e.g. bge-m3, 1024 dims
-      2. PUT {QDRANT_URL}/collections/{doc.collection}/points with points:
-           {"id": <uuid>, "vector": [...],
-            "payload": {"document_id", "subject_id", "lesson_id", "grade", "text"}}
-      3. save each chunk's qdrant_point_id and return True.
+    _ensure_qdrant_collection(doc.collection)
+    delete_document_vectors(doc)
+    vectors: list[list[float]] = []
+    for offset in range(0, len(chunks), 32):
+        batch = chunks[offset:offset + 32]
+        vectors.extend(_gemini_embed([item.text for item in batch], task_type="RETRIEVAL_DOCUMENT"))
 
-    Returns False for now, so documents stay in the "Ready" state.
-    """
-    return False
+    points = []
+    for chunk, vector in zip(chunks, vectors):
+        point_id = str(uuid.uuid5(uuid.NAMESPACE_URL, f"ai-teacher-document-chunk:{chunk.pk}"))
+        points.append({
+            "id": point_id,
+            "vector": vector,
+            "payload": {
+                "chunk_id": chunk.pk,
+                "document_id": doc.pk,
+                "document_title": doc.title,
+                "subject_id": doc.subject_id,
+                "subject_name": doc.subject.name,
+                "school_id": doc.school_id,
+                "curriculum": doc.curriculum,
+                "grade": doc.subject.grade,
+                "lesson_id": doc.lesson_id,
+                "lesson_title": doc.lesson.title if doc.lesson_id else "",
+                "module_name": doc.module_name,
+                "text": chunk.text,
+            },
+        })
+
+    result = http_json(
+        f"{settings.QDRANT_URL.rstrip('/')}/collections/{doc.collection}/points?wait=true",
+        method="PUT", payload={"points": points}, headers=_qdrant_headers(), timeout=45,
+    )
+    if not result.ok:
+        raise RuntimeError(f"Qdrant upsert failed: {result.error}")
+    for chunk, point in zip(chunks, points):
+        chunk.qdrant_point_id = point["id"]
+    DocumentChunk.objects.bulk_update(chunks, ["qdrant_point_id"])
+    return True
+
+
+def retrieve_curriculum_context(*, subject, question: str, lesson=None, school_id: int | None = None, curriculum: str | None = None, limit: int = 6) -> list[dict]:
+    """Retrieve curriculum chunks scoped to the selected grade/subject/optional lesson."""
+    if not settings.GEMINI_API_KEY:
+        raise RuntimeError("GEMINI_API_KEY is not configured for embeddings.")
+    if not subject.qdrant_collection:
+        return []
+    query_vector = _gemini_embed([question], task_type="RETRIEVAL_QUERY")[0]
+    must = [
+        {"key": "subject_id", "match": {"value": subject.pk}},
+        {"key": "grade", "match": {"value": subject.grade}},
+    ]
+    if lesson is not None:
+        must.append({"key": "lesson_id", "match": {"value": lesson.pk}})
+    if curriculum:
+        must.append({"key": "curriculum", "match": {"value": curriculum}})
+    qdrant_filter = {"must": must}
+    if school_id is None:
+        qdrant_filter["must"].append({"is_empty": {"key": "school_id"}})
+    else:
+        qdrant_filter["should"] = [
+            {"is_empty": {"key": "school_id"}},
+            {"key": "school_id", "match": {"value": school_id}},
+        ]
+    result = http_json(
+        f"{settings.QDRANT_URL.rstrip('/')}/collections/{subject.qdrant_collection}/points/search",
+        method="POST",
+        payload={"vector": query_vector, "limit": limit, "with_payload": True, "filter": qdrant_filter},
+        headers=_qdrant_headers(), timeout=15,
+    )
+    if not result.ok:
+        raise RuntimeError(f"Qdrant retrieval failed: {result.error}")
+    return [
+        {"score": item.get("score", 0), **(item.get("payload") or {})}
+        for item in result.data.get("result", [])
+    ]
 
 
 # ---------- Qdrant ----------

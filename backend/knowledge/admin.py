@@ -20,8 +20,8 @@ class DocumentChunkInline(admin.TabularInline):
 
 @admin.register(Document)
 class DocumentAdmin(admin.ModelAdmin):
-    list_display = ["title", "subject", "module_name", "lesson", "file_type", "status", "chunk_count", "created_at"]
-    list_filter = ["status", "file_type", "subject"]
+    list_display = ["title", "subject", "school", "module_name", "lesson", "file_type", "status", "chunk_count", "created_at"]
+    list_filter = ["status", "file_type", "subject", "school", "curriculum"]
     search_fields = ["title"]
     readonly_fields = ["file_type", "size_bytes", "status", "chunk_count", "error", "collection"]
     inlines = [DocumentChunkInline]

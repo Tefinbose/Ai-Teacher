@@ -46,6 +46,12 @@ class Document(TimeStampedModel):
         VIDEO = "video", "Video"
         AUDIO = "audio", "Audio"
 
+    class Curriculum(models.TextChoices):
+        SCERT = "SCERT", "Kerala SCERT / State Syllabus"
+        CBSE = "CBSE", "CBSE"
+        NCERT = "NCERT", "NCERT"
+        OTHER = "OTHER", "Other"
+
     class ProcessingStatus(models.TextChoices):
         PROCESSING = "Processing", "Processing"
         READY = "Ready", "Ready (chunked, awaiting embedding)"
@@ -59,6 +65,11 @@ class Document(TimeStampedModel):
     size_bytes = models.PositiveBigIntegerField(default=0)
     module_name = models.CharField(max_length=120, blank=True)
     subject = models.ForeignKey("curriculum.Subject", on_delete=models.CASCADE, related_name="documents")
+    school = models.ForeignKey(
+        "schools.School", on_delete=models.CASCADE, null=True, blank=True, related_name="knowledge_documents",
+        help_text="Leave blank for shared/global curriculum material; set a school for school-specific material.",
+    )
+    curriculum = models.CharField(max_length=10, choices=Curriculum.choices, default=Curriculum.SCERT)
     lesson = models.ForeignKey(
         "curriculum.Lesson", on_delete=models.CASCADE, null=True, blank=True, related_name="documents"
     )
@@ -67,7 +78,7 @@ class Document(TimeStampedModel):
         max_length=12, choices=ProcessingStatus.choices, default=ProcessingStatus.PROCESSING
     )
     chunk_count = models.PositiveIntegerField(default=0)
-    summary = models.TextField(blank=True, help_text="Qwen-generated summary of the document")
+    summary = models.TextField(blank=True, help_text="AI-generated summary of the document")
     key_topics = models.JSONField(default=list, blank=True, help_text="Main topics identified in the document")
     suggested_questions = models.JSONField(
         default=list, blank=True, help_text="Sample questions answerable strictly from this document"

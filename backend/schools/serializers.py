@@ -11,7 +11,7 @@ class SchoolSerializer(serializers.ModelSerializer):
     class Meta:
         model = School
         fields = [
-            "id", "name", "city", "principal", "email", "phone", "status",
+            "id", "name", "curriculum", "city", "principal", "email", "phone", "status",
             "student_count", "class_count", "teacher_count", "created_at", "updated_at",
         ]
 

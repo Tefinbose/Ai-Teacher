@@ -13,6 +13,7 @@ import {
   KnowledgeStatus,
   Lesson,
   QdrantCollection,
+  School,
   Subject,
 } from "@/lib/api";
 
@@ -20,6 +21,7 @@ export default function KnowledgeBasePage() {
   const [status, setStatus] = useState<KnowledgeStatus | null>(null);
   const [collections, setCollections] = useState<QdrantCollection[]>([]);
   const [subjects, setSubjects] = useState<Subject[]>([]);
+  const [schools, setSchools] = useState<School[]>([]);
   const [lessons, setLessons] = useState<Lesson[]>([]);
   const [syncing, setSyncing] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -29,6 +31,8 @@ export default function KnowledgeBasePage() {
   const [uploadOpen, setUploadOpen] = useState(false);
   const [uploadSubject, setUploadSubject] = useState("");
   const [uploadLesson, setUploadLesson] = useState("");
+  const [uploadSchool, setUploadSchool] = useState("");
+  const [uploadCurriculum, setUploadCurriculum] = useState<"SCERT" | "CBSE" | "NCERT" | "OTHER">("SCERT");
   const [uploading, setUploading] = useState(false);
   const [uploadErr, setUploadErr] = useState<string | null>(null);
 
@@ -40,16 +44,18 @@ export default function KnowledgeBasePage() {
 
   const loadMeta = useCallback(async () => {
     try {
-      const [st, cols, subs, less] = await Promise.all([
+      const [st, cols, subs, less, schoolRows] = await Promise.all([
         apiFetch<KnowledgeStatus>("/knowledge/status/"),
         apiList<QdrantCollection>("/qdrant-collections/"),
         apiList<Subject>("/subjects/"),
         apiList<Lesson>("/lessons/"),
+        apiList<School>("/schools/"),
       ]);
       setStatus(st);
       setCollections(cols);
       setSubjects(subs);
       setLessons(less);
+      setSchools(schoolRows);
       if (subs.length && !uploadSubject) setUploadSubject(String(subs[0].id));
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load Knowledge Base status.");
@@ -63,13 +69,15 @@ export default function KnowledgeBasePage() {
       apiList<QdrantCollection>("/qdrant-collections/"),
       apiList<Subject>("/subjects/"),
       apiList<Lesson>("/lessons/"),
+      apiList<School>("/schools/"),
     ])
-      .then(([st, cols, subs, less]) => {
+      .then(([st, cols, subs, less, schoolRows]) => {
         if (!active) return;
         setStatus(st);
         setCollections(cols);
         setSubjects(subs);
         setLessons(less);
+        setSchools(schoolRows);
         setUploadSubject((prev) => prev || (subs[0] ? String(subs[0].id) : ""));
         setError(null);
       })
@@ -104,6 +112,8 @@ export default function KnowledgeBasePage() {
     const form = new FormData();
     form.append("subject", uploadSubject);
     if (uploadLesson) form.append("lesson", uploadLesson);
+    if (uploadSchool) form.append("school", uploadSchool);
+    form.append("curriculum", uploadCurriculum);
     for (const f of Array.from(input.files)) {
       form.append("files", f);
     }
@@ -317,6 +327,31 @@ export default function KnowledgeBasePage() {
                     </option>
                   ))}
                 </select>
+              </label>
+              <label className="block">
+                <span className="mb-1.5 block font-medium text-slate-700">Curriculum board</span>
+                <select value={uploadCurriculum} onChange={(e) => setUploadCurriculum(e.target.value as "SCERT" | "CBSE" | "NCERT" | "OTHER")} className="h-10 w-full rounded-lg border border-slate-200 bg-white px-3">
+                  <option value="SCERT">Kerala SCERT / State Syllabus</option><option value="CBSE">CBSE</option><option value="NCERT">NCERT</option><option value="OTHER">Other</option>
+                </select>
+              </label>
+              <label className="block">
+                <span className="mb-1.5 block font-medium text-slate-700">School scope</span>
+                <select
+                  value={uploadSchool}
+                  onChange={(e) => {
+                    const value = e.target.value;
+                    setUploadSchool(value);
+                    const school = schools.find((item) => String(item.id) === value);
+                    if (school) setUploadCurriculum(school.curriculum);
+                  }}
+                  className="h-10 w-full rounded-lg border border-slate-200 bg-white px-3"
+                >
+                  <option value="">Shared curriculum (all schools)</option>
+                  {schools.map((school) => (
+                    <option key={school.id} value={school.id}>{school.name}</option>
+                  ))}
+                </select>
+                <span className="mt-1 block text-xs text-slate-500">Use shared for SCERT/CBSE/NCERT resources; choose a school for private study materials.</span>
               </label>
               <label className="block">
                 <span className="mb-1.5 block font-medium text-slate-700">Lesson (optional)</span>

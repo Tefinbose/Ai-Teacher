@@ -40,6 +40,7 @@ export default function SchoolsPage() {
                 columns={[
                   { key: "id", label: "ID" },
                   { key: "name", label: "School" },
+                  { key: "curriculum", label: "Curriculum" },
                   { key: "city", label: "City" },
                   { key: "principal", label: "Principal" },
                   { key: "student_count", label: "Students" },
@@ -48,6 +49,7 @@ export default function SchoolsPage() {
                 ]}
                 fields={[
                   { key: "name", label: "School name" },
+                  { key: "curriculum", label: "Curriculum", type: "select", defaultValue: "SCERT", options: [{ value: "SCERT", label: "Kerala SCERT / State Syllabus" }, { value: "CBSE", label: "CBSE" }, { value: "NCERT", label: "NCERT" }, { value: "OTHER", label: "Other" }] },
                   { key: "city", label: "City", required: false },
                   { key: "principal", label: "Principal", required: false },
                   { key: "email", label: "Email", type: "email", required: false },

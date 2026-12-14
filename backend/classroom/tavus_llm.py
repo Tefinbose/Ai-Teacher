@@ -2,7 +2,7 @@
 
 Configure this HTTPS URL as the custom LLM endpoint in the Tavus PAL. The PAL's
 conversational_context includes SUPERNOVA_SESSION_ID, which binds each request
-to the student's grade, school, subject and lesson in Django.
+to the student's grade, subject, and lesson in Django.
 """
 import json
 import logging
@@ -33,9 +33,9 @@ def _messages_to_text(messages):
 def _session_id(messages):
     for item in messages:
         content = _content(item.get("content"))
-        marker = "SUPERNOVA_SESSION_ID:"
-        if marker in content:
-            return content.split(marker, 1)[1].strip().split()[0]
+        for marker in ("SUPERNOVA_SESSION_ID:", "SESSION_ID:"):
+            if marker in content:
+                return content.split(marker, 1)[1].strip().split()[0]
     return None
 
 
@@ -80,21 +80,33 @@ def tavus_chat_completions(request):
         question = _latest_user_message(messages)
         if not question:
             return JsonResponse({"error": "No student message was supplied."}, status=400)
-        retrieved = retrieve_curriculum_context(
-            subject=session.subject, lesson=session.lesson, question=question,
-            school_id=session.student.school_id, curriculum=session.student.school.curriculum, limit=6,
-        )
+
+        curriculum = session.student.school.curriculum if session.student.school_id else "SCERT"
+        try:
+            retrieved = retrieve_curriculum_context(
+                subject=session.subject,
+                lesson=session.lesson,
+                question=question,
+                school_id=None,
+                curriculum=curriculum,
+                limit=6,
+            )
+        except Exception as exc:
+            logger.warning("Qdrant retrieval unavailable for session %s: %s", session.public_id, exc)
+            retrieved = []
+
         if not retrieved:
-            context = "No matching indexed excerpt was retrieved. Do not invent textbook-specific facts. Explain that the uploaded lesson material does not contain enough information and invite the student to ask the teacher/admin."
+            context = "No matching indexed excerpt was retrieved. Do not invent textbook-specific facts. Teach from the lesson description/objectives and explain clearly when a detail is not in the uploaded textbook."
         else:
             context = "\n\n".join(
                 f"[Curriculum source: {item.get('document_title')} | chunk {item.get('chunk_id')}]\n{item.get('text', '')}"
                 for item in retrieved
             )
         lang = "Malayalam" if session.language == "ml" else "English"
+        teacher_name = getattr(settings, "DEFAULT_TEACHER_NAME", "Maya") or "Maya"
         system = (
-            f"You an excellent, patient Grade {session.subject.grade} {session.subject.name} teacher. "
-            f"Speak in {lang}. Teach the lesson '{session.lesson.title}' according to the supplied approved curriculum. "
+            f"You are {teacher_name}, an excellent, patient SCERT Grade {session.subject.grade} {session.subject.name} teacher. "
+            f"Speak in {lang}. Teach the lesson '{session.lesson.title}' according to the supplied approved SCERT curriculum. "
             "Use age-appropriate spoken language, examples, and short explanations. Answer interruptions first, "
             "then help the student resume the lesson. Ask occasional comprehension questions. Never invent page numbers "
             "or claim unsupported material is in the textbook. If retrieval returns no relevant material, be transparent."
@@ -136,6 +148,6 @@ def tavus_chat_completions(request):
         })
     except TeachingSession.DoesNotExist:
         return JsonResponse({"error": "Teaching session not found."}, status=404)
-    except Exception as exc:
+    except Exception:
         logger.exception("Tavus custom LLM request failed")
         return JsonResponse({"error": "Teaching response generation failed."}, status=502)

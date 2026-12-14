@@ -2,9 +2,8 @@
 
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { ArrowLeft, Download, Eye, Loader, Mic, Trash, Upload } from "lucide-react";
+import { ArrowLeft, Download, Eye, Loader, Trash, Upload } from "lucide-react";
 import { Badge, ErrorBanner, PageHeader } from "@/components/ui";
-import { DocumentVoiceModal } from "./DocumentVoiceModal";
 import {
   apiFetch,
   deleteClassNote,
@@ -43,7 +42,7 @@ export function ClassNotesView({ subjectId }: { subjectId: string }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  const [moduleName, setModuleName] = useState("Module 1");
+  const [moduleName, setModuleName] = useState("Chapter 1");
   const [title, setTitle] = useState("");
   const [files, setFiles] = useState<File[]>([]);
   const [dragging, setDragging] = useState(false);
@@ -53,7 +52,6 @@ export function ClassNotesView({ subjectId }: { subjectId: string }) {
 
   const [query, setQuery] = useState("");
   const [moduleFilter, setModuleFilter] = useState("All");
-  const [voiceTarget, setVoiceTarget] = useState<{ doc: KBDocument; module: string } | null>(null);
 
   async function load() {
     setLoading(true);
@@ -73,9 +71,27 @@ export function ClassNotesView({ subjectId }: { subjectId: string }) {
   }
 
   useEffect(() => {
-    load();
-    // subjectId is the only input that should refetch the page.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    let active = true;
+    Promise.all([
+      apiFetch<Subject>(`/subjects/${subjectId}/`),
+      listClassNotes(Number(subjectId)),
+    ])
+      .then(([subjectRow, notes]) => {
+        if (!active) return;
+        setSubject(subjectRow);
+        setDocs(notes);
+        setError(null);
+      })
+      .catch((err) => {
+        if (!active) return;
+        setError(err instanceof Error ? err.message : "Could not load class notes.");
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
   }, [subjectId]);
 
   const moduleNames = useMemo(() => {
@@ -119,7 +135,7 @@ export function ClassNotesView({ subjectId }: { subjectId: string }) {
     const name = moduleName.trim();
     if (!name) {
       setUploadIsError(true);
-      setUploadMessage("Enter a module name, for example Module 1.");
+      setUploadMessage("Enter a chapter/module name, for example Chapter 1.");
       return;
     }
     if (!files.length) {
@@ -129,7 +145,7 @@ export function ClassNotesView({ subjectId }: { subjectId: string }) {
     }
     setUploading(true);
     setUploadIsError(false);
-    setUploadMessage("Uploading…");
+    setUploadMessage("Uploading and indexing in Qdrant…");
     try {
       const created = await uploadClassNotes({
         subjectId: Number(subjectId),
@@ -162,24 +178,24 @@ export function ClassNotesView({ subjectId }: { subjectId: string }) {
     }
   }
 
-  const heading = subject ? `${subject.name} (${subject.code}) — Grade ${subject.grade}` : "Class notes";
+  const heading = subject ? `${subject.name} (${subject.code}) — Class ${subject.grade}` : "SCERT Textbook Notes";
 
   return (
     <>
       <nav className="mb-3 flex flex-wrap items-center gap-1.5 text-xs text-slate-500">
         <Link href="/subjects" className="hover:text-brand-blue">
-          Subjects & Lessons
+          Classes &amp; Subjects
         </Link>
         <span>/</span>
-        <span className="text-slate-700">{subject ? subject.name : "Class notes"}</span>
+        <span className="text-slate-700">{subject ? subject.name : "Textbook notes"}</span>
       </nav>
 
       <PageHeader
         title={heading}
         description={
           subject
-            ? `Qdrant collection ${subject.qdrant_collection}. Upload class notes by module.`
-            : "Upload class notes by module."
+            ? `Qdrant collection ${subject.qdrant_collection}. Upload SCERT textbook PDFs and notes by chapter.`
+            : "Upload SCERT textbook PDFs and notes by chapter."
         }
         action={
           <Link
@@ -187,7 +203,7 @@ export function ClassNotesView({ subjectId }: { subjectId: string }) {
             className="inline-flex h-9 items-center justify-center gap-1.5 rounded-lg border border-slate-200 px-3.5 text-sm font-medium text-slate-700 hover:bg-slate-50"
           >
             <ArrowLeft className="size-4" />
-            Subjects & Lessons
+            Classes &amp; Subjects
           </Link>
         }
       />
@@ -198,25 +214,27 @@ export function ClassNotesView({ subjectId }: { subjectId: string }) {
         onSubmit={handleUpload}
         className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"
       >
-        <h2 className="text-sm font-semibold text-slate-900">Upload class notes</h2>
-        <p className="mt-1 text-xs text-slate-500">Files are stored against this subject and the module you choose.</p>
+        <h2 className="text-sm font-semibold text-slate-900">Upload SCERT textbook / chapter notes</h2>
+        <p className="mt-1 text-xs text-slate-500">
+          Uploaded files are chunked, embedded with Gemini, and indexed in Qdrant for live classroom RAG.
+        </p>
 
         <div className="mt-4 grid gap-4 sm:grid-cols-2">
           <label className="text-sm">
-            <span className="mb-1.5 block font-medium text-slate-700">Module</span>
+            <span className="mb-1.5 block font-medium text-slate-700">Chapter / Module</span>
             <input
               list="class-note-modules"
               value={moduleName}
               onChange={(e) => setModuleName(e.target.value)}
-              placeholder="Module 1"
+              placeholder="Chapter 1"
               className="h-10 w-full rounded-lg border border-slate-200 px-3 outline-none focus:border-brand-blue focus:ring-2 focus:ring-brand-blue/20"
             />
             <datalist id="class-note-modules">
               {moduleNames.map((name) => (
                 <option key={name} value={name} />
               ))}
-              <option value="Module 1" />
-              <option value="Module 2" />
+              <option value="Chapter 1" />
+              <option value="Chapter 2" />
             </datalist>
           </label>
           <label className="text-sm">
@@ -224,7 +242,7 @@ export function ClassNotesView({ subjectId }: { subjectId: string }) {
             <input
               value={title}
               onChange={(e) => setTitle(e.target.value)}
-              placeholder="Chapter notes"
+              placeholder="SCERT Textbook Chapter 1"
               className="h-10 w-full rounded-lg border border-slate-200 px-3 outline-none focus:border-brand-blue focus:ring-2 focus:ring-brand-blue/20"
             />
           </label>
@@ -280,7 +298,7 @@ export function ClassNotesView({ subjectId }: { subjectId: string }) {
             className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-brand-blue px-4 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-60"
           >
             {uploading ? <Loader className="size-4 animate-spin" /> : <Upload className="size-4" />}
-            Upload
+            Upload &amp; Index
           </button>
         </div>
       </form>
@@ -312,8 +330,8 @@ export function ClassNotesView({ subjectId }: { subjectId: string }) {
         ) : grouped.length === 0 ? (
           <p className="px-4 py-10 text-center text-sm text-slate-500">
             {docs.length === 0
-              ? "No class notes uploaded for this subject yet."
-              : "No documents match this module or search."}
+              ? "No textbook notes uploaded for this subject yet."
+              : "No documents match this chapter or search."}
           </p>
         ) : (
           <div className="divide-y divide-slate-100">
@@ -328,10 +346,9 @@ export function ClassNotesView({ subjectId }: { subjectId: string }) {
                     <thead className="text-xs text-slate-500 uppercase">
                       <tr>
                         <th className="px-4 py-3 font-medium">Document</th>
-                        <th className="px-4 py-3 font-medium">Module</th>
-                        <th className="px-4 py-3 font-medium">Type / size</th>
+                        <th className="px-4 py-3 font-medium">Type / Chunks</th>
                         <th className="px-4 py-3 font-medium">Uploaded</th>
-                        <th className="px-4 py-3 font-medium">Status</th>
+                        <th className="px-4 py-3 font-medium">Indexing</th>
                         <th className="px-4 py-3 text-right font-medium">Actions</th>
                       </tr>
                     </thead>
@@ -340,14 +357,12 @@ export function ClassNotesView({ subjectId }: { subjectId: string }) {
                         const href = mediaUrl(doc.file);
                         return (
                           <tr key={doc.id} className="hover:bg-slate-50/60">
-                            <td className="px-4 py-3 font-medium text-slate-900">{doc.title}</td>
-                            <td className="px-4 py-3">
-                              <span className="inline-flex rounded-full bg-brand-blue/10 px-2 py-0.5 text-xs font-medium text-brand-blue">
-                                {module}
-                              </span>
+                            <td className="px-4 py-3 font-medium text-slate-900">
+                              <p>{doc.title}</p>
+                              {doc.error && <p className="mt-0.5 text-xs font-normal text-amber-700">{doc.error}</p>}
                             </td>
                             <td className="px-4 py-3 whitespace-nowrap text-slate-600">
-                              {doc.file_type.toUpperCase()} · {formatSize(doc.size_bytes)}
+                              {doc.file_type.toUpperCase()} · {formatSize(doc.size_bytes)} · {doc.chunk_count} chunks
                             </td>
                             <td className="px-4 py-3 whitespace-nowrap text-slate-600">{formatWhen(doc.created_at)}</td>
                             <td className="px-4 py-3">
@@ -366,15 +381,6 @@ export function ClassNotesView({ subjectId }: { subjectId: string }) {
                                   <Eye className="size-4" />
                                 </a>
                               )}
-                              <button
-                                type="button"
-                                onClick={() => setVoiceTarget({ doc, module })}
-                                title="Voice interaction"
-                                aria-label={`Voice interaction for ${doc.title}`}
-                                className="inline-flex rounded-md p-1.5 text-slate-500 hover:bg-brand-blue/10 hover:text-brand-blue"
-                              >
-                                <Mic className="size-4" />
-                              </button>
                               {href && (
                                 <a
                                   href={href}
@@ -407,14 +413,6 @@ export function ClassNotesView({ subjectId }: { subjectId: string }) {
           </div>
         )}
       </div>
-      {voiceTarget && (
-        <DocumentVoiceModal
-          doc={voiceTarget.doc}
-          moduleName={voiceTarget.module}
-          subjectName={subject?.name}
-          onClose={() => setVoiceTarget(null)}
-        />
-      )}
     </>
   );
 }

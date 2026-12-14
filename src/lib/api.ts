@@ -122,6 +122,7 @@ export function uploadClassNotes(input: {
 }) {
   const form = new FormData();
   form.append("subject", String(input.subjectId));
+  form.append("curriculum", "SCERT");
   form.append("module", input.moduleName);
   if (input.title?.trim()) form.append("title", input.title.trim());
   for (const file of input.files) form.append("files", file);
@@ -140,52 +141,10 @@ export function mediaUrl(path: string | null | undefined) {
 }
 
 // ---------- Domain Types (matching Django serializers) ----------
-export type School = {
-  id: number;
-  name: string;
-  curriculum: "SCERT" | "CBSE" | "NCERT" | "OTHER";
-  city: string;
-  principal: string;
-  email: string;
-  phone: string;
-  status: "Active" | "Inactive";
-  student_count: number;
-  class_count: number;
-  teacher_count: number;
-};
-
-export type ClassRoom = {
-  id: number;
-  name: string;
-  school: number;
-  school_name: string;
-  grade: number;
-  class_teacher: number | null;
-  class_teacher_name: string | null;
-  student_count: number;
-};
-
-export type Teacher = {
-  id: number;
-  name: string;
-  email: string;
-  phone: string;
-  school: number;
-  school_name: string;
-  subject: number | null;
-  subject_name: string | null;
-  class_count: number;
-  status: "Active" | "Inactive";
-};
-
 export type Student = {
   id: number;
   name: string;
   email: string;
-  school: number;
-  school_name: string;
-  classroom: number | null;
-  classroom_name: string | null;
   grade: number;
   progress: number;
   status: "Active" | "Inactive";
@@ -227,7 +186,7 @@ export type KBDocument = {
   size_bytes: number;
   subject: number;
   subject_name: string;
-  school: number | null;
+  grade?: number;
   curriculum: "SCERT" | "CBSE" | "NCERT" | "OTHER";
   module_name: string;
   lesson: number | null;
@@ -235,62 +194,9 @@ export type KBDocument = {
   collection: string;
   status: "Processing" | "Ready" | "Indexed" | "Stored" | "Failed";
   chunk_count: number;
-  summary?: string;
-  key_topics?: string[];
-  suggested_questions?: string[];
-  analyzed_at?: string | null;
-  analyzed_by?: string;
   error: string;
   created_at: string;
 };
-
-export type DocumentAskResponse = {
-  ok: boolean;
-  response_type: "verified_answer" | "clarification" | "not_in_document" | "error";
-  verified: boolean;
-  reply?: string;
-  error?: string;
-  citations?: number[];
-  evidence?: string;
-  model?: string;
-  latency_ms?: number;
-  audio_base64?: string;
-  audio_mime?: string;
-  tts_voice?: string;
-  tts_latency_ms?: number;
-  tts_error?: string;
-};
-
-export function analyzeDocument(docId: number) {
-  return apiFetch<KBDocument>(`/documents/${docId}/analyze/`, { method: "POST" });
-}
-
-export function askDocument(
-  docId: number,
-  input: {
-    question: string;
-    history?: Array<{ role: "user" | "assistant"; content: string }>;
-    tts?: boolean;
-  },
-) {
-  return apiFetch<DocumentAskResponse>(`/documents/${docId}/ask/`, {
-    method: "POST",
-    body: JSON.stringify(input),
-  });
-}
-
-export function synthesizePiperSpeech(text: string) {
-  return apiFetch<{
-    ok: boolean;
-    audio_base64: string;
-    mime_type: string;
-    latency_ms: number;
-    voice: string;
-  }>("/voice-models/piper/speak/", {
-    method: "POST",
-    body: JSON.stringify({ text }),
-  });
-}
 
 export type DocumentChunk = {
   id: number;
@@ -309,68 +215,22 @@ export type QdrantCollection = {
   last_synced: string | null;
 };
 
-export type AIModel = {
-  id: number;
-  name: string;
-  slug: string;
-  model_id: string;
-  version: string;
-  role: string;
-  endpoint: string;
-  context_window: string;
-  is_active: boolean;
-  status: "Online" | "Degraded" | "Offline" | "Unknown";
-  latency_ms: number;
-  requests_today: number;
-  uptime: string;
-  gpu_usage: number;
-  last_checked: string | null;
-  last_error: string;
-};
-
-export type VoiceModel = {
-  id: number;
-  name: string;
-  slug: string;
-  type: "Speech-to-Text" | "Text-to-Speech";
-  languages: string;
-  endpoint: string;
-  is_active: boolean;
-  status: "Online" | "Degraded" | "Offline" | "Unknown";
-  latency_ms: number;
-  usage_today: number;
-  last_checked: string | null;
-  last_error: string;
-};
-
 export type DashboardSummary = {
   counts: {
     students: number;
     active_students: number;
-    teachers: number;
-    schools: number;
-    classes: number;
     subjects: number;
     lessons: number;
     published_lessons: number;
     documents: number;
+    indexed_documents: number;
   };
-  ai_models: Array<{
-    id: number;
-    name: string;
-    status: string;
-    latency_ms: number;
-    requests_today: number;
-    last_checked: string | null;
-  }>;
-  voice: { online: number; total: number };
   qdrant: { collections: number; vectors: number };
   recent_students: Array<{
     id: number;
     name: string;
     email: string;
-    school__name: string;
-    classroom__name: string | null;
+    grade: number;
     progress: number;
     status: string;
   }>;
@@ -384,19 +244,9 @@ export type DashboardSummary = {
 };
 
 export type ReportsData = {
-  students_by_school: Array<{ id: number; name: string; students_count: number; avg_progress: number | null }>;
   progress_by_grade: Array<{ grade: number; students: number; avg_progress: number | null }>;
   lessons_by_subject: Array<{ id: number; name: string; grade: number; lesson_count: number; document_count: number }>;
   documents_by_status: Array<{ status: string; count: number }>;
-  ai_usage: Array<{ name: string; requests_today: number }>;
-  classes: Array<{
-    id: number;
-    name: string;
-    grade: number;
-    school__name: string;
-    class_teacher__name: string | null;
-    students_count: number;
-  }>;
 };
 
 export type KnowledgeStatus = {
@@ -412,8 +262,6 @@ export type KnowledgeStatus = {
   documents: number;
   documents_by_status: Record<string, number>;
 };
-
-
 
 // ---------- Virtual classroom / Tavus ----------
 export type TeachingSession = {

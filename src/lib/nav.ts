@@ -1,10 +1,11 @@
 import {
+  BarChart3,
   BookOpen,
+  Database,
   GraduationCap,
-  Video,
   LayoutDashboard,
-  School,
-  Users,
+  Sparkles,
+  Video,
   type LucideIcon,
 } from "lucide-react";
 
@@ -19,20 +20,23 @@ export type NavGroup = {
   items: NavItem[];
 };
 
-/** Sidebar navigation. Add a page here and it shows up in the sidebar + navbar title. */
+/** Sidebar navigation for the SCERT B2C AI Teacher platform. */
 export const navGroups: NavGroup[] = [
   {
     title: "Overview",
-    items: [{ label: "Dashboard", href: "/", icon: LayoutDashboard }],
+    items: [
+      { label: "Dashboard", href: "/", icon: LayoutDashboard },
+      { label: "Reports", href: "/reports", icon: BarChart3 },
+    ],
   },
   {
-    title: "Management",
+    title: "Classroom & SCERT",
     items: [
+      { label: "Student Portal", href: "/student", icon: Sparkles },
       { label: "Live Classroom", href: "/classroom", icon: Video },
       { label: "Students", href: "/students", icon: GraduationCap },
-      { label: "Teachers", href: "/teachers", icon: Users },
-      { label: "Schools & Classes", href: "/schools", icon: School },
-      { label: "Subjects & Lessons", href: "/subjects", icon: BookOpen },
+      { label: "Classes & Subjects", href: "/subjects", icon: BookOpen },
+      { label: "Knowledge Base", href: "/knowledge-base", icon: Database },
     ],
   },
 ];
@@ -42,4 +46,3 @@ export const allNavItems = navGroups.flatMap((g) => g.items);
 export function isActive(pathname: string, href: string) {
   return href === "/" ? pathname === "/" : pathname.startsWith(href);
 }
-

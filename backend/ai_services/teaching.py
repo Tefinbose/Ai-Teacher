@@ -25,7 +25,6 @@ def generate_teaching_response(
     retrieved: list[dict] = []
     if subject_id or lesson_id:
         from curriculum.models import Lesson, Subject
-        from schools.models import School
         from knowledge.services import retrieve_curriculum_context
 
         if subject_id:
@@ -43,10 +42,9 @@ def generate_teaching_response(
         if lesson_obj:
             lesson = lesson_obj.title
         try:
-            school = School.objects.filter(pk=school_id).first() if school_id else None
             retrieved = retrieve_curriculum_context(
                 subject=subject_obj, lesson=lesson_obj, question=message,
-                school_id=school_id, curriculum=school.curriculum if school else None, limit=6,
+                school_id=None, curriculum="SCERT", limit=6,
             )
         except Exception:
             logger.exception("Curriculum retrieval failed")

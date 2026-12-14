@@ -3,5 +3,5 @@ from django.apps import AppConfig
 
 class SchoolsConfig(AppConfig):
     name = "schools"
-    verbose_name = "Schools, Teachers & Students"
+    verbose_name = "Students & Classes"
 

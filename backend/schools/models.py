@@ -82,3 +82,15 @@ class Student(TimeStampedModel):
     def __str__(self):
         return self.name
 
+
+def get_default_school() -> School:
+    """Return or create the single default State Board (SCERT) school for B2C students."""
+    school, _ = School.objects.get_or_create(
+        name="State Board",
+        defaults={"curriculum": School.Curriculum.SCERT, "status": Status.ACTIVE},
+    )
+    if school.curriculum != School.Curriculum.SCERT:
+        school.curriculum = School.Curriculum.SCERT
+        school.save(update_fields=["curriculum", "updated_at"])
+    return school
+

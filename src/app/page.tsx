@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { BookOpen, GraduationCap, RefreshCw, School, Users } from "lucide-react";
+import { BookOpen, Database, GraduationCap, Layers, RefreshCw } from "lucide-react";
 import { Badge, Card, CardTitle, ErrorBanner, PageHeader, ProgressBar, StatCard } from "@/components/ui";
 import { apiFetch, DashboardSummary } from "@/lib/api";
 
@@ -48,8 +48,8 @@ export default function DashboardPage() {
   return (
     <>
       <PageHeader
-        title="Welcome back, Admin 👋"
-        description="Live overview from your Django REST API & database."
+        title="SCERT AI Teacher Overview"
+        description="Classes 1–12 curriculum, Qdrant RAG knowledge base, and student learning progress."
         action={
           <button
             onClick={load}
@@ -64,93 +64,134 @@ export default function DashboardPage() {
 
       {error && <ErrorBanner message={error} onRetry={load} />}
 
-      {/* Summary cards */}
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <StatCard
-          label="Total Students"
+          label="Students"
           value={counts?.students ?? "—"}
           hint={counts ? `${counts.active_students} active` : undefined}
           icon={GraduationCap}
           accent="blue"
         />
         <StatCard
-          label="Teachers"
-          value={counts?.teachers ?? "—"}
-          hint={counts ? `Across ${counts.schools} schools` : undefined}
-          icon={Users}
+          label="SCERT Subjects"
+          value={counts?.subjects ?? "—"}
+          hint="Classes 1–12"
+          icon={Layers}
           accent="violet"
         />
         <StatCard
-          label="Schools"
-          value={counts?.schools ?? "—"}
-          hint={counts ? `${counts.classes} classes` : undefined}
-          icon={School}
-          accent="cyan"
-        />
-        <StatCard
-          label="Lessons"
+          label="Chapters & Lessons"
           value={counts?.lessons ?? "—"}
-          hint={counts ? `${counts.published_lessons} published · ${counts.documents} files` : undefined}
+          hint={counts ? `${counts.published_lessons} published` : undefined}
           icon={BookOpen}
           accent="green"
         />
+        <StatCard
+          label="Indexed Materials"
+          value={counts?.indexed_documents ?? "—"}
+          hint={counts ? `${counts.documents} total uploaded · ${summary?.qdrant.collections ?? 0} collections` : undefined}
+          icon={Database}
+          accent="cyan"
+        />
       </div>
 
-      {/* Recent students */}
-      <Card className="mt-6 p-0">
-        <div className="p-5 pb-0">
-          <CardTitle
-            action={
-              <Link href="/students" className="text-sm font-medium text-brand-blue hover:underline">
-                View all
-              </Link>
-            }
-          >
-            Recent Students
-          </CardTitle>
-        </div>
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-sm">
-            <thead className="bg-slate-50 text-xs text-slate-500 uppercase">
-              <tr>
-                <th className="px-5 py-3 font-medium">Name</th>
-                <th className="px-5 py-3 font-medium">School</th>
-                <th className="px-5 py-3 font-medium">Class</th>
-                <th className="px-5 py-3 font-medium">Progress</th>
-                <th className="px-5 py-3 font-medium">Status</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {(summary?.recent_students ?? []).map((s) => (
-                <tr key={s.id}>
-                  <td className="px-5 py-3 whitespace-nowrap">
-                    <p className="font-medium text-slate-900">{s.name}</p>
-                    <p className="text-xs text-slate-500">{s.email}</p>
-                  </td>
-                  <td className="px-5 py-3 whitespace-nowrap text-slate-600">{s.school__name}</td>
-                  <td className="px-5 py-3 text-slate-600">{s.classroom__name ?? "—"}</td>
-                  <td className="px-5 py-3">
-                    <div className="flex w-32 items-center gap-2">
-                      <ProgressBar value={s.progress} />
-                      <span className="text-xs text-slate-500">{s.progress}%</span>
-                    </div>
-                  </td>
-                  <td className="px-5 py-3">
-                    <Badge value={s.status} />
-                  </td>
-                </tr>
-              ))}
-              {!loading && summary?.recent_students.length === 0 && (
+      <div className="mt-6 grid gap-6 lg:grid-cols-2">
+        <Card className="p-0">
+          <div className="p-5 pb-0">
+            <CardTitle
+              action={
+                <Link href="/students" className="text-sm font-medium text-brand-blue hover:underline">
+                  View all
+                </Link>
+              }
+            >
+              Students
+            </CardTitle>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-sm">
+              <thead className="bg-slate-50 text-xs text-slate-500 uppercase">
                 <tr>
-                  <td colSpan={5} className="px-5 py-8 text-center text-slate-400">
-                    No students yet.
-                  </td>
+                  <th className="px-5 py-3 font-medium">Name</th>
+                  <th className="px-5 py-3 font-medium">Class</th>
+                  <th className="px-5 py-3 font-medium">Progress</th>
+                  <th className="px-5 py-3 font-medium">Status</th>
                 </tr>
-              )}
-            </tbody>
-          </table>
-        </div>
-      </Card>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {(summary?.recent_students ?? []).map((s) => (
+                  <tr key={s.id}>
+                    <td className="px-5 py-3 whitespace-nowrap">
+                      <p className="font-medium text-slate-900">{s.name}</p>
+                      <p className="text-xs text-slate-500">{s.email}</p>
+                    </td>
+                    <td className="px-5 py-3 text-slate-600">Class {s.grade}</td>
+                    <td className="px-5 py-3">
+                      <div className="flex w-32 items-center gap-2">
+                        <ProgressBar value={s.progress} />
+                        <span className="text-xs text-slate-500">{s.progress}%</span>
+                      </div>
+                    </td>
+                    <td className="px-5 py-3">
+                      <Badge value={s.status} />
+                    </td>
+                  </tr>
+                ))}
+                {!loading && summary?.recent_students.length === 0 && (
+                  <tr>
+                    <td colSpan={4} className="px-5 py-8 text-center text-slate-400">
+                      No students yet.
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        </Card>
+
+        <Card className="p-0">
+          <div className="p-5 pb-0">
+            <CardTitle
+              action={
+                <Link href="/knowledge-base" className="text-sm font-medium text-brand-blue hover:underline">
+                  Manage RAG
+                </Link>
+              }
+            >
+              Recent SCERT Textbooks & Notes
+            </CardTitle>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-sm">
+              <thead className="bg-slate-50 text-xs text-slate-500 uppercase">
+                <tr>
+                  <th className="px-5 py-3 font-medium">Title</th>
+                  <th className="px-5 py-3 font-medium">Subject</th>
+                  <th className="px-5 py-3 font-medium">Status</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {(summary?.recent_documents ?? []).map((d) => (
+                  <tr key={d.id}>
+                    <td className="px-5 py-3 font-medium text-slate-900">{d.title}</td>
+                    <td className="px-5 py-3 text-slate-600">{d.subject__name}</td>
+                    <td className="px-5 py-3">
+                      <Badge value={d.status} />
+                    </td>
+                  </tr>
+                ))}
+                {!loading && summary?.recent_documents.length === 0 && (
+                  <tr>
+                    <td colSpan={3} className="px-5 py-8 text-center text-slate-400">
+                      No textbook PDFs uploaded yet.
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        </Card>
+      </div>
     </>
   );
 }

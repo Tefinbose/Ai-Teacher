@@ -1,19 +1,18 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { Database, Eye, FileText, Layers, Loader, Mic, RefreshCw, Server, Upload, X } from "lucide-react";
+import { Database, Eye, FileText, Layers, Loader, RefreshCw, Server, Upload, X } from "lucide-react";
 import { Badge, Card, CardTitle, ErrorBanner, PageHeader, StatCard } from "@/components/ui";
 import { CrudTable } from "@/components/ui/CrudTable";
-import { DocumentVoiceModal } from "@/app/subjects/[subjectId]/notes/DocumentVoiceModal";
 import {
   apiFetch,
   apiList,
+  apiListAll,
   DocumentChunk,
   KBDocument,
   KnowledgeStatus,
   Lesson,
   QdrantCollection,
-  School,
   Subject,
 } from "@/lib/api";
 
@@ -21,7 +20,6 @@ export default function KnowledgeBasePage() {
   const [status, setStatus] = useState<KnowledgeStatus | null>(null);
   const [collections, setCollections] = useState<QdrantCollection[]>([]);
   const [subjects, setSubjects] = useState<Subject[]>([]);
-  const [schools, setSchools] = useState<School[]>([]);
   const [lessons, setLessons] = useState<Lesson[]>([]);
   const [syncing, setSyncing] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -31,8 +29,6 @@ export default function KnowledgeBasePage() {
   const [uploadOpen, setUploadOpen] = useState(false);
   const [uploadSubject, setUploadSubject] = useState("");
   const [uploadLesson, setUploadLesson] = useState("");
-  const [uploadSchool, setUploadSchool] = useState("");
-  const [uploadCurriculum, setUploadCurriculum] = useState<"SCERT" | "CBSE" | "NCERT" | "OTHER">("SCERT");
   const [uploading, setUploading] = useState(false);
   const [uploadErr, setUploadErr] = useState<string | null>(null);
 
@@ -40,22 +36,19 @@ export default function KnowledgeBasePage() {
   const [chunkDoc, setChunkDoc] = useState<KBDocument | null>(null);
   const [chunks, setChunks] = useState<DocumentChunk[]>([]);
   const [chunksLoading, setChunksLoading] = useState(false);
-  const [voiceDoc, setVoiceDoc] = useState<KBDocument | null>(null);
 
   const loadMeta = useCallback(async () => {
     try {
-      const [st, cols, subs, less, schoolRows] = await Promise.all([
+      const [st, cols, subs, less] = await Promise.all([
         apiFetch<KnowledgeStatus>("/knowledge/status/"),
-        apiList<QdrantCollection>("/qdrant-collections/"),
-        apiList<Subject>("/subjects/"),
-        apiList<Lesson>("/lessons/"),
-        apiList<School>("/schools/"),
+        apiListAll<QdrantCollection>("/qdrant-collections/"),
+        apiListAll<Subject>("/subjects/"),
+        apiListAll<Lesson>("/lessons/"),
       ]);
       setStatus(st);
       setCollections(cols);
       setSubjects(subs);
       setLessons(less);
-      setSchools(schoolRows);
       if (subs.length && !uploadSubject) setUploadSubject(String(subs[0].id));
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load Knowledge Base status.");
@@ -66,18 +59,16 @@ export default function KnowledgeBasePage() {
     let active = true;
     Promise.all([
       apiFetch<KnowledgeStatus>("/knowledge/status/"),
-      apiList<QdrantCollection>("/qdrant-collections/"),
-      apiList<Subject>("/subjects/"),
-      apiList<Lesson>("/lessons/"),
-      apiList<School>("/schools/"),
+      apiListAll<QdrantCollection>("/qdrant-collections/"),
+      apiListAll<Subject>("/subjects/"),
+      apiListAll<Lesson>("/lessons/"),
     ])
-      .then(([st, cols, subs, less, schoolRows]) => {
+      .then(([st, cols, subs, less]) => {
         if (!active) return;
         setStatus(st);
         setCollections(cols);
         setSubjects(subs);
         setLessons(less);
-        setSchools(schoolRows);
         setUploadSubject((prev) => prev || (subs[0] ? String(subs[0].id) : ""));
         setError(null);
       })
@@ -111,9 +102,8 @@ export default function KnowledgeBasePage() {
 
     const form = new FormData();
     form.append("subject", uploadSubject);
+    form.append("curriculum", "SCERT");
     if (uploadLesson) form.append("lesson", uploadLesson);
-    if (uploadSchool) form.append("school", uploadSchool);
-    form.append("curriculum", uploadCurriculum);
     for (const f of Array.from(input.files)) {
       form.append("files", f);
     }
@@ -159,8 +149,8 @@ export default function KnowledgeBasePage() {
   return (
     <>
       <PageHeader
-        title="Knowledge Base (Qdrant)"
-        description="Vector collections and uploaded lesson documents used for RAG."
+        title="SCERT Knowledge Base (Qdrant)"
+        description="Shared SCERT textbooks and lesson materials embedded with Gemini and indexed in Qdrant."
         action={
           <button
             onClick={syncQdrant}
@@ -195,7 +185,7 @@ export default function KnowledgeBasePage() {
 
       <Card className="mt-6 p-0">
         <div className="p-5 pb-0">
-          <CardTitle>Collections</CardTitle>
+          <CardTitle>Qdrant Collections</CardTitle>
         </div>
         <div className="overflow-x-auto">
           <table className="w-full text-left text-sm">
@@ -223,7 +213,7 @@ export default function KnowledgeBasePage() {
               {collections.length === 0 && (
                 <tr>
                   <td colSpan={5} className="px-5 py-6 text-center text-slate-400">
-                    No collections synced yet.
+                    No collections synced yet. Upload an SCERT PDF and click Sync Qdrant.
                   </td>
                 </tr>
               )}
@@ -232,7 +222,7 @@ export default function KnowledgeBasePage() {
         </div>
       </Card>
 
-      <h2 className="mt-8 mb-3 text-lg font-semibold text-slate-900">Uploaded Documents</h2>
+      <h2 className="mt-8 mb-3 text-lg font-semibold text-slate-900">Uploaded SCERT Materials</h2>
       <CrudTable<KBDocument>
         entity="Document"
         endpoint="/documents/"
@@ -246,28 +236,21 @@ export default function KnowledgeBasePage() {
             }}
             className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-brand-blue px-3.5 text-sm font-medium text-white shadow-sm hover:bg-blue-700"
           >
-            <Upload className="size-4" /> Upload Material
+            <Upload className="size-4" /> Upload SCERT PDF / Material
           </button>
         }
         rowActions={(doc, reload) => (
           <>
             <button
               onClick={() => openChunks(doc)}
-              title="Preview chunks"
+              title="Preview extracted chunks"
               className="rounded-md p-1.5 text-slate-500 hover:bg-brand-violet/10 hover:text-brand-violet"
             >
               <Eye className="size-4" />
             </button>
             <button
-              onClick={() => setVoiceDoc(doc)}
-              title="Ask Qwen & Piper Voice Q&A"
-              className="rounded-md p-1.5 text-slate-500 hover:bg-brand-blue/10 hover:text-brand-blue"
-            >
-              <Mic className="size-4" />
-            </button>
-            <button
               onClick={() => reprocessDoc(doc.id, reload)}
-              title="Reprocess"
+              title="Re-extract & index in Qdrant"
               className="rounded-md p-1.5 text-slate-500 hover:bg-brand-blue/10 hover:text-brand-blue"
             >
               <RefreshCw className="size-4" />
@@ -277,7 +260,7 @@ export default function KnowledgeBasePage() {
         columns={[
           { key: "title", label: "Title" },
           { key: "subject_name", label: "Subject" },
-          { key: "lesson_title", label: "Lesson" },
+          { key: "lesson_title", label: "Chapter / Lesson" },
           { key: "collection", label: "Collection" },
           { key: "chunk_count", label: "Chunks" },
           { key: "status", label: "Status", type: "badge" },
@@ -289,17 +272,16 @@ export default function KnowledgeBasePage() {
             label: "Subject",
             type: "select",
             valueType: "number",
-            options: subjects.map((s) => ({ value: s.id, label: `${s.name} (Grade ${s.grade})` })),
+            options: subjects.map((s) => ({ value: s.id, label: `Class ${s.grade} · ${s.name}` })),
           },
         ]}
       />
 
-      {/* Upload modal */}
       {uploadOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">
           <form onSubmit={handleUpload} className="w-full max-w-md rounded-2xl bg-white shadow-xl">
             <div className="flex items-center justify-between border-b border-slate-200 px-5 py-4">
-              <h3 className="font-semibold text-slate-900">Upload Lesson Material</h3>
+              <h3 className="font-semibold text-slate-900">Upload SCERT Textbook / Material</h3>
               <button type="button" onClick={() => setUploadOpen(false)} className="rounded-md p-1 text-slate-500 hover:bg-slate-100">
                 <X className="size-5" />
               </button>
@@ -311,7 +293,7 @@ export default function KnowledgeBasePage() {
                 </p>
               )}
               <label className="block">
-                <span className="mb-1.5 block font-medium text-slate-700">Subject</span>
+                <span className="mb-1.5 block font-medium text-slate-700">Class &amp; Subject</span>
                 <select
                   value={uploadSubject}
                   onChange={(e) => {
@@ -323,44 +305,19 @@ export default function KnowledgeBasePage() {
                 >
                   {subjects.map((s) => (
                     <option key={s.id} value={s.id}>
-                      {s.name} (Grade {s.grade})
+                      Class {s.grade} · {s.name}
                     </option>
                   ))}
                 </select>
               </label>
               <label className="block">
-                <span className="mb-1.5 block font-medium text-slate-700">Curriculum board</span>
-                <select value={uploadCurriculum} onChange={(e) => setUploadCurriculum(e.target.value as "SCERT" | "CBSE" | "NCERT" | "OTHER")} className="h-10 w-full rounded-lg border border-slate-200 bg-white px-3">
-                  <option value="SCERT">Kerala SCERT / State Syllabus</option><option value="CBSE">CBSE</option><option value="NCERT">NCERT</option><option value="OTHER">Other</option>
-                </select>
-              </label>
-              <label className="block">
-                <span className="mb-1.5 block font-medium text-slate-700">School scope</span>
-                <select
-                  value={uploadSchool}
-                  onChange={(e) => {
-                    const value = e.target.value;
-                    setUploadSchool(value);
-                    const school = schools.find((item) => String(item.id) === value);
-                    if (school) setUploadCurriculum(school.curriculum);
-                  }}
-                  className="h-10 w-full rounded-lg border border-slate-200 bg-white px-3"
-                >
-                  <option value="">Shared curriculum (all schools)</option>
-                  {schools.map((school) => (
-                    <option key={school.id} value={school.id}>{school.name}</option>
-                  ))}
-                </select>
-                <span className="mt-1 block text-xs text-slate-500">Use shared for SCERT/CBSE/NCERT resources; choose a school for private study materials.</span>
-              </label>
-              <label className="block">
-                <span className="mb-1.5 block font-medium text-slate-700">Lesson (optional)</span>
+                <span className="mb-1.5 block font-medium text-slate-700">Chapter / Lesson (optional)</span>
                 <select
                   value={uploadLesson}
                   onChange={(e) => setUploadLesson(e.target.value)}
                   className="h-10 w-full rounded-lg border border-slate-200 bg-white px-3"
                 >
-                  <option value="">— Subject-wide material —</option>
+                  <option value="">— Subject-wide textbook —</option>
                   {filteredLessons.map((l) => (
                     <option key={l.id} value={l.id}>
                       {l.order}. {l.title}
@@ -369,8 +326,11 @@ export default function KnowledgeBasePage() {
                 </select>
               </label>
               <label className="block">
-                <span className="mb-1.5 block font-medium text-slate-700">Files (PDF, DOCX, TXT, MD, PPTX, video, audio)</span>
+                <span className="mb-1.5 block font-medium text-slate-700">Files (PDF, DOCX, TXT, MD, PPTX)</span>
                 <input name="files" type="file" multiple required className="block w-full text-xs text-slate-600" />
+                <span className="mt-1 block text-xs text-slate-500">
+                  Automatically extracted, chunked, embedded with Gemini, and indexed in Qdrant for SCERT RAG.
+                </span>
               </label>
             </div>
             <div className="flex justify-end gap-2 border-t border-slate-200 px-5 py-4">
@@ -383,14 +343,13 @@ export default function KnowledgeBasePage() {
                 className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-brand-blue px-4 text-sm font-medium text-white disabled:opacity-60"
               >
                 {uploading && <Loader className="size-4 animate-spin" />}
-                Upload &amp; Process
+                Upload &amp; Index
               </button>
             </div>
           </form>
         </div>
       )}
 
-      {/* Chunks preview modal */}
       {chunkDoc && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">
           <div className="max-h-[85vh] w-full max-w-2xl overflow-y-auto rounded-2xl bg-white shadow-xl">
@@ -398,7 +357,7 @@ export default function KnowledgeBasePage() {
               <div>
                 <h3 className="font-semibold text-slate-900">{chunkDoc.title} — Extracted Chunks</h3>
                 <p className="text-xs text-slate-500">
-                  Collection: {chunkDoc.collection} · {chunkDoc.chunk_count} chunk(s)
+                  Collection: {chunkDoc.collection} · {chunkDoc.chunk_count} chunk(s) · Status: {chunkDoc.status}
                 </p>
               </div>
               <button onClick={() => setChunkDoc(null)} className="rounded-md p-1 text-slate-500 hover:bg-slate-100">
@@ -423,14 +382,6 @@ export default function KnowledgeBasePage() {
             </div>
           </div>
         </div>
-      )}
-      {voiceDoc && (
-        <DocumentVoiceModal
-          doc={voiceDoc}
-          moduleName={voiceDoc.module_name || "General"}
-          subjectName={voiceDoc.subject_name}
-          onClose={() => setVoiceDoc(null)}
-        />
       )}
     </>
   );

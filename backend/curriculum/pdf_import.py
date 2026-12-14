@@ -1,15 +1,16 @@
 """Extract and import Subjects & Lessons directly from uploaded PDF files."""
 
 import io
+import json
 import logging
 import re
 from pathlib import Path
 from typing import Any
 
+from django.conf import settings
 from django.db import DataError, IntegrityError, transaction
 from pypdf import PdfReader
 
-from knowledge.qa import _parse_json_object, call_qwen_chat
 from knowledge.services import create_documents
 
 from .models import Lesson, Subject
@@ -165,13 +166,29 @@ def _deterministic_extract(full_text: str, pages: list[str], filename_stem: str)
     }
 
 
-def _qwen_extract(full_text: str, fallback: dict[str, Any], use_ai: bool = True) -> dict[str, Any]:
-    """Use Qwen (if online and use_ai=True) to refine subject & lessons strictly from PDF text."""
-    if not use_ai:
+def _parse_json_object(raw: str) -> dict[str, Any] | None:
+    cleaned = (raw or "").strip()
+    fence = re.search(r"```(?:json)?\s*(\{.*?\})\s*```", cleaned, flags=re.DOTALL)
+    if fence:
+        cleaned = fence.group(1)
+    else:
+        brace = re.search(r"\{.*\}", cleaned, flags=re.DOTALL)
+        if brace:
+            cleaned = brace.group(0)
+    try:
+        parsed = json.loads(cleaned)
+        return parsed if isinstance(parsed, dict) else None
+    except ValueError:
+        return None
+
+
+def _gemini_extract(full_text: str, fallback: dict[str, Any], use_ai: bool = True) -> dict[str, Any]:
+    """Use Gemini (if configured and use_ai=True) to refine subject & lessons strictly from PDF text."""
+    if not use_ai or not getattr(settings, "GEMINI_API_KEY", ""):
         return fallback
 
     excerpt = full_text[:8000]
-    system_prompt = (
+    prompt = (
         "You extract curriculum subjects and lessons strictly from an uploaded syllabus/lesson PDF.\n"
         "Use ONLY facts present in <PDF_TEXT>. Do NOT invent unrelated lessons.\n"
         "Return ONLY valid JSON with this exact structure:\n"
@@ -182,20 +199,23 @@ def _qwen_extract(full_text: str, fallback: dict[str, Any], use_ai: bool = True)
         '  "lessons": [\n'
         '    {"title": "Lesson title", "order": 1, "duration_minutes": 35, "description": "short description", "objectives": "key objectives"}\n'
         "  ]\n"
-        "}"
+        "}\n\n"
+        f"<PDF_TEXT>\n{excerpt}\n</PDF_TEXT>"
     )
-    res = call_qwen_chat(
-        [
-            {"role": "system", "content": system_prompt},
-            {"role": "user", "content": f"<PDF_TEXT>\n{excerpt}\n</PDF_TEXT>"},
-        ],
-        max_tokens=700,
-        temperature=0.0,
-    )
-    if not res.get("ok"):
+    try:
+        from google import genai
+        client = genai.Client(api_key=settings.GEMINI_API_KEY)
+        response = client.models.generate_content(
+            model=settings.GEMINI_MODEL,
+            contents=prompt,
+            config={"response_mime_type": "application/json", "temperature": 0.0},
+        )
+        raw_text = getattr(response, "text", "") or ""
+    except Exception:
+        logger.warning("Gemini PDF structure extraction failed; falling back to deterministic parser.", exc_info=True)
         return fallback
 
-    parsed = _parse_json_object(res.get("content", ""))
+    parsed = _parse_json_object(raw_text)
     if not parsed or not isinstance(parsed.get("lessons"), list) or not parsed["lessons"]:
         return fallback
 
@@ -298,7 +318,7 @@ def import_curriculum_from_pdf(
     full_text, pages = extract_pdf_text_from_bytes(pdf_bytes)
 
     baseline = _deterministic_extract(full_text, pages, stem)
-    extracted = _qwen_extract(full_text, baseline, use_ai=use_ai)
+    extracted = _gemini_extract(full_text, baseline, use_ai=use_ai)
 
     final_name = subject_name.strip()[:120] or extracted["subject_name"]
     final_grade = grade if (grade is not None and 1 <= grade <= 12) else extracted["grade"]
@@ -371,7 +391,7 @@ def import_subject_lessons_from_pdf(
     full_text, pages = extract_pdf_text_from_bytes(pdf_bytes)
 
     baseline = _deterministic_extract(full_text, pages, stem)
-    extracted = _qwen_extract(full_text, baseline, use_ai=use_ai)
+    extracted = _gemini_extract(full_text, baseline, use_ai=use_ai)
 
     valid_statuses = {s.value.lower(): s.value for s in Lesson.LessonStatus}
     final_status = valid_statuses.get((lesson_status or "published").lower(), Lesson.LessonStatus.PUBLISHED)

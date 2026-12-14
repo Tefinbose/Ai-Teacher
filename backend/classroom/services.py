@@ -5,7 +5,7 @@ from django.utils import timezone
 
 from common.http import http_json
 from knowledge.services import retrieve_curriculum_context
-from .models import ClassAssessment, TeachingSession, StudentLearningProfile
+from .models import ClassAssessment, StudentLearningProfile, TeachingSession
 
 logger = logging.getLogger(__name__)
 
@@ -14,15 +14,50 @@ class TavusConfigurationError(Exception):
     pass
 
 
+def _build_custom_greeting(session: TeachingSession, teacher_name: str, recent_sessions, profile: StudentLearningProfile) -> str:
+    first_name = (session.student.name or "there").split()[0]
+    lesson_title = session.lesson.title
+    subject_name = session.subject.name
+    last_session = recent_sessions[0] if recent_sessions else None
+    review_hint = profile.needs_review[-1] if profile.needs_review else ""
+
+    if session.language == "ml":
+        continuity = ""
+        if last_session:
+            continuity = f" കഴിഞ്ഞ ക്ലാസ്സിൽ നമ്മൾ {last_session.lesson.title} പഠിച്ചിരുന്നു."
+        elif review_hint:
+            continuity = f" നമുക്ക് {review_hint} കൂടി ഒന്ന് ഓർത്തെടുക്കാം."
+        return (
+            f"നമസ്കാരം {first_name}! ഞാൻ നിങ്ങളുടെ ടീച്ചർ {teacher_name} ആണ്.{continuity} "
+            f"ഇന്ന് നമ്മൾ ക്ലാസ് {session.subject.grade} {subject_name}-ലെ '{lesson_title}' എന്ന പാഠം പഠിക്കാൻ തുടങ്ങാം. "
+            f"നമുക്ക് ആദ്യ ആശയം തുടങ്ങാം — നിങ്ങൾക്ക് എന്തെങ്കിലും സംശയം ഉണ്ടെങ്കിൽ എപ്പോൾ വേണമെങ്കിലും ചോദിക്കാം!"
+        )
+
+    continuity = ""
+    if last_session:
+        continuity = f" Great to see you again after our last class on {last_session.lesson.title}."
+    elif review_hint:
+        continuity = f" We'll also quickly reinforce {review_hint} as we go."
+    return (
+        f"Hello {first_name}! I'm {teacher_name}, your AI teacher.{continuity} "
+        f"Today we're starting Class {session.subject.grade} {subject_name}: {lesson_title}. "
+        f"Let's dive right into the first key idea, and feel free to interrupt anytime with questions!"
+    )
+
+
 def create_tavus_conversation(session: TeachingSession) -> dict:
     if not settings.TAVUS_API_KEY or not settings.TAVUS_PAL_ID:
         raise TavusConfigurationError("Configure TAVUS_API_KEY and TAVUS_PAL_ID in backend/.env.")
     language_name = "Malayalam" if session.language == "ml" else "English"
+    teacher_name = getattr(settings, "DEFAULT_TEACHER_NAME", "Maya") or "Maya"
     lesson = session.lesson
     profile, _ = StudentLearningProfile.objects.get_or_create(student=session.student)
-    recent_sessions = session.student.teaching_sessions.exclude(pk=session.pk).filter(
-        status=TeachingSession.Status.COMPLETED
-    ).order_by("-ended_at")[:5]
+    recent_sessions = list(
+        session.student.teaching_sessions.exclude(pk=session.pk)
+        .filter(status=TeachingSession.Status.COMPLETED)
+        .select_related("subject", "lesson")
+        .order_by("-ended_at")[:5]
+    )
     previous_class_notes = [
         f"{item.subject.name} / {item.lesson.title}: {item.summary or 'Completed class'}"
         for item in recent_sessions
@@ -32,9 +67,9 @@ def create_tavus_conversation(session: TeachingSession) -> dict:
         f"mastered_concepts={profile.mastered_concepts}; learning_notes={profile.learning_notes}. "
         f"Previous class summaries (newest first): {previous_class_notes}."
     )
-    context = f"""You are , a warm, patient, highly capable school teacher for Grade {session.subject.grade}.
+    context = f"""You are {teacher_name}, a warm, patient, highly capable SCERT school teacher for Grade {session.subject.grade}.
 Teach the {session.subject.name} lesson '{lesson.title}' to the student. Use {language_name} throughout.
-Follow the approved curriculum for this grade and lesson. Teach in small steps, use age-appropriate examples,
+Follow the approved SCERT curriculum for this grade and lesson. Teach in small steps, use age-appropriate examples,
 ask short understanding-check questions, respond to student interruptions and doubts, then resume the lesson
 without repeating completed material. Never pretend to have covered a concept that was not taught.
 Lesson description: {lesson.description}
@@ -42,12 +77,14 @@ Learning objectives: {lesson.objectives}
 {learning_context}
 For every response, keep spoken delivery natural and concise. If a student asks something outside the lesson,
 answer briefly if appropriate, then gently return to the lesson.
-SESSION_ID: {session.public_id}
+SUPERNOVA_SESSION_ID: {session.public_id}
 """
+    custom_greeting = _build_custom_greeting(session, teacher_name, recent_sessions, profile)
     payload = {
         "persona_id": settings.TAVUS_PAL_ID,
-        "conversation_name": f"Grade {session.subject.grade} {session.subject.name}: {lesson.title}"[:100],
+        "conversation_name": f"Class {session.subject.grade} {session.subject.name}: {lesson.title}"[:100],
         "conversational_context": context,
+        "custom_greeting": custom_greeting,
         "properties": {"max_call_duration": 900, "participant_left_timeout": 45},
     }
     result = http_json(
@@ -74,7 +111,6 @@ def end_tavus_conversation(session: TeachingSession) -> None:
     )
     if not result.ok and result.status_code not in (404, 409):
         raise RuntimeError(f"Tavus conversation end failed: {result.error}")
-
 
 
 def summarize_teaching_session(session: TeachingSession, transcript: list[dict]) -> dict:
@@ -108,10 +144,15 @@ TRANSCRIPT:\n{compact}"""
 
 
 def build_assessment(session: TeachingSession) -> ClassAssessment:
-    """Create a short lesson-end quiz from retrieved curriculum excerpts."""
+    """Create a short lesson-end quiz from retrieved SCERT curriculum excerpts."""
+    curriculum = session.student.school.curriculum if session.student.school_id else "SCERT"
     excerpts = retrieve_curriculum_context(
-        subject=session.subject, lesson=session.lesson, question=f"{session.lesson.title} learning objectives key concepts",
-        school_id=session.student.school_id, curriculum=session.student.school.curriculum, limit=10,
+        subject=session.subject,
+        lesson=session.lesson,
+        question=f"{session.lesson.title} learning objectives key concepts",
+        school_id=None,
+        curriculum=curriculum,
+        limit=10,
     )
     if not excerpts:
         raise RuntimeError("No indexed lesson content is available to generate a curriculum-grounded assessment.")

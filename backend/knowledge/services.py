@@ -79,8 +79,8 @@ def create_documents(files, subject, lesson=None, school=None, curriculum="SCERT
             file_type=file_type,
             size_bytes=f.size,
             subject=subject,
-            school=school,
-            curriculum=curriculum or (school.curriculum if school else "SCERT"),
+            school=None,
+            curriculum=curriculum or Document.Curriculum.SCERT,
             module_name=module,
             lesson=lesson,
             collection=subject.qdrant_collection,
@@ -285,8 +285,8 @@ def embed_and_upsert(doc: Document) -> bool:
                 "document_title": doc.title,
                 "subject_id": doc.subject_id,
                 "subject_name": doc.subject.name,
-                "school_id": doc.school_id,
-                "curriculum": doc.curriculum,
+                "school_id": None,
+                "curriculum": doc.curriculum or Document.Curriculum.SCERT,
                 "grade": doc.subject.grade,
                 "lesson_id": doc.lesson_id,
                 "lesson_title": doc.lesson.title if doc.lesson_id else "",
@@ -307,8 +307,8 @@ def embed_and_upsert(doc: Document) -> bool:
     return True
 
 
-def retrieve_curriculum_context(*, subject, question: str, lesson=None, school_id: int | None = None, curriculum: str | None = None, limit: int = 6) -> list[dict]:
-    """Retrieve curriculum chunks scoped to the selected grade/subject/optional lesson."""
+def retrieve_curriculum_context(*, subject, question: str, lesson=None, school_id: int | None = None, curriculum: str | None = "SCERT", limit: int = 6) -> list[dict]:
+    """Retrieve shared SCERT curriculum chunks scoped to grade/subject/optional lesson."""
     if not settings.GEMINI_API_KEY:
         raise RuntimeError("GEMINI_API_KEY is not configured for embeddings.")
     if not subject.qdrant_collection:
@@ -317,11 +317,10 @@ def retrieve_curriculum_context(*, subject, question: str, lesson=None, school_i
     must = [
         {"key": "subject_id", "match": {"value": subject.pk}},
         {"key": "grade", "match": {"value": subject.grade}},
+        {"key": "curriculum", "match": {"value": curriculum or Document.Curriculum.SCERT}},
     ]
     if lesson is not None:
         must.append({"key": "lesson_id", "match": {"value": lesson.pk}})
-    if curriculum:
-        must.append({"key": "curriculum", "match": {"value": curriculum}})
     qdrant_filter = {"must": must}
     if school_id is None:
         qdrant_filter["must"].append({"is_empty": {"key": "school_id"}})

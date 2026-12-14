@@ -12,6 +12,7 @@ class QdrantCollectionSerializer(serializers.ModelSerializer):
 
 class DocumentSerializer(serializers.ModelSerializer):
     subject_name = serializers.CharField(source="subject.name", read_only=True)
+    grade = serializers.IntegerField(source="subject.grade", read_only=True)
     lesson_title = serializers.CharField(source="lesson.title", read_only=True, default=None)
     filename = serializers.CharField(read_only=True)
 
@@ -19,13 +20,11 @@ class DocumentSerializer(serializers.ModelSerializer):
         model = Document
         fields = [
             "id", "title", "file", "filename", "file_type", "size_bytes", "subject", "subject_name",
-            "school", "curriculum", "module_name", "lesson", "lesson_title", "collection", "status", "chunk_count",
-            "summary", "key_topics", "suggested_questions", "analyzed_at", "analyzed_by", "error",
-            "created_at", "updated_at",
+            "grade", "curriculum", "module_name", "lesson", "lesson_title", "collection", "status",
+            "chunk_count", "error", "created_at", "updated_at",
         ]
         read_only_fields = [
-            "file", "file_type", "size_bytes", "collection", "status", "chunk_count",
-            "summary", "key_topics", "suggested_questions", "analyzed_at", "analyzed_by", "error",
+            "file", "file_type", "size_bytes", "collection", "status", "chunk_count", "error",
         ]
 
     def validate(self, attrs):
@@ -40,8 +39,11 @@ class DocumentUploadSerializer(serializers.Serializer):
     """POST /api/documents/ (multipart)."""
 
     subject = serializers.IntegerField()
-    school = serializers.IntegerField(required=False, allow_null=True)
-    curriculum = serializers.ChoiceField(choices=[("SCERT", "SCERT"), ("CBSE", "CBSE"), ("NCERT", "NCERT"), ("OTHER", "Other")], required=False, allow_null=True)
+    curriculum = serializers.ChoiceField(
+        choices=[("SCERT", "SCERT"), ("CBSE", "CBSE"), ("NCERT", "NCERT"), ("OTHER", "Other")],
+        required=False,
+        default="SCERT",
+    )
     lesson = serializers.IntegerField(required=False, allow_null=True)
     module = serializers.CharField(required=False, allow_blank=True, max_length=120)
     title = serializers.CharField(required=False, allow_blank=True, max_length=255)
@@ -52,15 +54,3 @@ class DocumentChunkSerializer(serializers.ModelSerializer):
     class Meta:
         model = DocumentChunk
         fields = ["id", "index", "text", "qdrant_point_id"]
-
-
-class ChatTurnSerializer(serializers.Serializer):
-    role = serializers.ChoiceField(choices=["user", "assistant"])
-    content = serializers.CharField(max_length=4000)
-
-
-class DocumentAskSerializer(serializers.Serializer):
-    question = serializers.CharField(max_length=2000)
-    history = ChatTurnSerializer(many=True, required=False, default=list)
-    tts = serializers.BooleanField(required=False, default=True)
-

@@ -138,7 +138,7 @@ export function ImportCurriculumModal({
                 className="rounded border-slate-300 text-brand-blue focus:ring-brand-blue"
               />
               <Sparkles className="size-3.5 text-brand-violet" />
-              <span>Use Qwen AI to extract lesson structure</span>
+              <span>Use Gemini AI to refine chapter &amp; lesson structure</span>
             </label>
 
             <select
